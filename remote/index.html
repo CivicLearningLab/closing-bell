@@ -33,6 +33,9 @@ header{padding:18px 0 10px}
 header .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:6px 20px}
 header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;letter-spacing:.01em}
 #status{color:var(--mute)}
+.hdr{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.sndbtn{min-height:34px;padding:0 12px;font-size:14px;border-radius:17px;margin-left:10px}
+
 #status b{color:var(--ink)}
 .tape{background:var(--deep);border-block:1px solid var(--line);overflow:hidden;white-space:nowrap;font-family:"Big Shoulders Display",sans-serif;font-weight:600;font-size:19px}
 .tape div{display:inline-block;padding:6px 0;animation:tape 34s linear infinite}
@@ -61,8 +64,8 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .how b{color:var(--ink);display:block;margin-bottom:2px}
 
 
-.table{display:grid;gap:18px;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);grid-template-areas:"seats seats" "board side" "log side";align-items:start}
-@media(max-width:900px){.table{grid-template-columns:minmax(0,1fr);grid-template-areas:"seats" "side" "board" "log"}}
+.table{display:grid;gap:18px;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);grid-template-areas:"seats seats" "race race" "board side" "log side";align-items:start}
+@media(max-width:900px){.table{grid-template-columns:minmax(0,1fr);grid-template-areas:"seats" "race" "side" "board" "log"}}
 /* seats */
 .seats{grid-area:seats;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 @media(max-width:700px){.seats{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}.seat{flex:0 0 min(46%,190px);scroll-snap-align:start}}
@@ -81,6 +84,18 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .certs{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;min-height:22px}
 .cert{font-size:12px;font-weight:700;color:#24130a;background:var(--c);border-radius:4px;padding:1px 6px;box-shadow:2px 2px 0 rgba(0,0,0,.35),4px 4px 0 rgba(255,255,255,.08)}
 .cert.dark{color:var(--ivory)}
+.race{grid-area:race;padding:10px 14px}
+.race h3{margin:0 0 6px;font-size:15px;color:var(--mute);font-weight:700;display:flex;justify-content:space-between;gap:8px}
+.race h3 small{font-weight:400}
+.rrow{display:grid;grid-template-columns:minmax(64px,8em) 1fr auto 74px;gap:8px;align-items:center;font-size:14px;margin:3px 0}
+.rrow .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:700}
+.rrow .nm i{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--pc);margin-right:6px}
+.rrow .bar{height:12px;background:var(--deep);border-radius:6px;overflow:hidden}
+.rrow .bar b{display:block;height:100%;width:0;background:var(--pc);border-radius:6px;transition:width .7s cubic-bezier(.3,1,.4,1)}
+.rrow .val{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right;min-width:6.5em}
+.rrow .val small{display:block;font-size:11px;color:var(--mute)}.rrow .val small.u{color:#8fe39f}.rrow .val small.d{color:#ff9b8a}
+.rrow svg{width:74px;height:24px;display:block}
+@media(max-width:520px){.rrow{grid-template-columns:minmax(56px,6em) 1fr auto;}.rrow svg{display:none}}
 .cert.short{background:#3a1410;color:#ff9b8a;border:1px dashed #e2553f}
 .certs .none{font-size:13px;color:var(--mute)}
 .pop{position:absolute;right:10px;top:6px;font-family:"Big Shoulders Display",sans-serif;font-weight:800;font-size:22px;color:var(--up);pointer-events:none;opacity:0}
@@ -300,7 +315,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>Closing Bell</h1><div id="status">Remote play</div></div></header>
+<header><div class="wrap"><h1>Closing Bell</h1><div class="hdr"><div id="status">Remote play</div><span id="sndWrap"></span></div></div></header>
 <div class="tape" aria-hidden="true"><div id="tape"></div></div>
 <div class="replaybar" id="replaybar" hidden><div class="wrap"><span id="replayText"><b>Catching you up</b></span><button id="skipBtn">Skip replay</button></div></div>
 
@@ -311,6 +326,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 <section id="game" hidden>
  <div class="table">
   <div class="seats" id="seats"></div>
+  <div class="panel race" id="race" aria-label="Net worth tracker"></div>
   <div class="boardbox">
    <div class="board" id="board"></div>
    <div class="banner" id="banner" aria-live="polite"></div>
@@ -343,6 +359,34 @@ import { suggest, tagsForRoll, tagsForTrades, tauntOptions } from './reactions.j
 
 const EMOJI = ['😭','🔥','🤑','💸','👀','📈','📉','😱','👏'];
 const SHORT_HELP = `<b>Short selling</b> is a bet that a stock will fall. To short 500 Oil at $1.20, you put up $600 of your cash as collateral. If Oil falls, you gain what it fell: cover at $0.90 and you get back $750. If it rises, you lose what it rose, and the most you can lose is the $600 you put up. <b>The risks:</b> while you're short, you pay any dividend that stock pays. If it hits $2.00 and splits, your short is forced closed at $2.00 (usually a big loss). If it crashes to $0, your short is forced closed at $0 and you collect double your collateral. Use the Own / Short switch on the trading desk to short and cover.`;
+/* ---------- sound: small original cues made in the browser, with an on/off switch that's remembered ---------- */
+const SFX = (() => {
+  let ac = null, master = null, on = (() => { try { return localStorage.getItem('cb_sound') !== 'off'; } catch { return true; } })(), last = {};
+  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); master = ac.createGain(); master.gain.value = 0.22; master.connect(ac.destination); } if (ac.state === 'suspended') ac.resume(); return ac; };
+  const tone = (f, t0, dur, type = 'sine', vol = 1, f2 = null) => { const a = ac, o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + dur); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.05); };
+  const ding = (t0, vol = 0.7) => { tone(1318, t0, 1.1, 'sine', vol); tone(2637, t0, 0.5, 'sine', vol * 0.25); tone(3950, t0, 0.25, 'sine', vol * 0.1); };
+  const click = (t0, vol) => { const a = ac, n = Math.floor(a.sampleRate * 0.03), b = a.createBuffer(1, n, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'bandpass'; f.frequency.value = 1800 + Math.random() * 1600; f.Q.value = 1.2; g.gain.value = vol; s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t0); };
+  const P = {
+    dice: t => { for (let i = 0; i < 7; i++) click(t + i * 0.07 + Math.random() * 0.03, 0.9 - i * 0.08); },
+    bell: t => { ding(t); ding(t + 0.32); ding(t + 0.64); },
+    ding: t => ding(t, 0.5),
+    up: t => { tone(523, t, 0.16, 'triangle', 0.35); tone(659, t + 0.1, 0.22, 'triangle', 0.35); },
+    down: t => { tone(440, t, 0.16, 'triangle', 0.3); tone(349, t + 0.1, 0.26, 'triangle', 0.3); },
+    coin: t => { tone(1568, t, 0.12, 'square', 0.12); tone(2093, t + 0.08, 0.35, 'square', 0.12); },
+    split: t => { [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * 0.08, 0.35, 'triangle', 0.35)); },
+    crash: t => { tone(220, t, 0.7, 'sawtooth', 0.18, 55); tone(110, t, 0.5, 'sine', 0.5, 40); },
+    turn: t => { tone(784, t, 0.25, 'sine', 0.4); tone(1175, t + 0.15, 0.4, 'sine', 0.35); },
+  };
+  return {
+    get on() { return on; },
+    toggle() { on = !on; try { localStorage.setItem('cb_sound', on ? 'on' : 'off'); } catch {} if (on) this.play('ding'); return on; },
+    play(name) { if (!on || !P[name]) return; const now = performance.now(); if (last[name] && now - last[name] < 1200) return; last[name] = now; const a = ctx(); if (!a) return; try { P[name](a.currentTime + 0.02); } catch {} },
+    // pick a cue from a board banner, so every game event sounds the same in both games
+    banner(text, cls) { text = String(text); if (/splits/i.test(text)) this.play('split'); else if (/crash/i.test(text)) this.play('crash'); else if (/closing bell|final bell|opening bell/i.test(text)) this.play('bell'); else if (/^Market day/i.test(text)) this.play('ding'); else if (cls === 'div' && !/nobody/.test(text)) this.play('coin'); else if (cls === 'up') this.play('up'); else if (cls === 'down') this.play('down'); },
+  };
+})();
+function soundBtnHtml() { return `<button class="sndbtn" id="sndBtn" aria-pressed="${SFX.on}" title="Sound on or off">${SFX.on ? '🔊 Sound on' : '🔈 Sound off'}</button>`; }
+document.addEventListener('click', e => { const b = e.target.closest('#sndBtn'); if (!b) return; SFX.toggle(); b.outerHTML = soundBtnHtml(); });
 const SUPA = 'https://gktluxvvexeapcylsinv.supabase.co';
 const KEY = 'sb_publishable__EfhYFMG6zRneNZ75Bqqxg_4vpfL-5l';
 const BASE = location.origin + location.pathname;
@@ -553,7 +597,7 @@ function setCube(d, f, spin) {
 }
 function settleCube(d, f) { const el = $('cube' + d), [ax, ay] = ROT[f], k = spins[d]; el.style.transform = `rotateX(${ax + 360 * k - 14}deg) rotateY(${ay + 360 * k + 18}deg)`; }
 function restart(el, cls) { el.classList.remove(cls); void el.offsetWidth; el.classList.add(cls); }
-function banner(text, cls = '') { if (fast) return; const b = $('banner'); b.className = 'banner'; b.textContent = text; void b.offsetWidth; b.className = 'banner go ' + cls; }
+function banner(text, cls = '') { if (fast) return; SFX.banner(text, cls); const b = $('banner'); b.className = 'banner'; b.textContent = text; void b.offsetWidth; b.className = 'banner go ' + cls; }
 function pop(i, text, cls = '') { if (fast) return; const p = $('pop-' + i); if (!p) return; p.textContent = text; p.className = 'pop'; void p.offsetWidth; p.className = 'pop go ' + cls; }
 function bubble(html, cls = '') { if (fast) return; const b = document.createElement('div'); b.className = 'bub ' + cls; b.innerHTML = html; $('bubbles').appendChild(b); setTimeout(() => b.remove(), 3300); }
 
@@ -582,6 +626,35 @@ function renderSeats() {
     const shorted = C.filter(c => vp.sh?.[c.k] > 0);
     $('certs-' + i).innerHTML = held.length || shorted.length ? held.map(c => `<span class="cert ${c.dark ? 'dark' : ''}" style="--c:${c.c}" title="${c.n}">${c.n} ${sh(vp.h[c.k])}</span>`).join('')
       + shorted.map(c => `<span class="cert short" title="Short ${c.n}">Short ${c.n} ${sh(vp.sh[c.k])}</span>`).join('') : '<span class="none">No shares yet</span>';
+  });
+  renderRace();
+}
+/* ---------- net worth tracker ---------- */
+const PCOL = ['#f2c230', '#62afe8', '#ef6a3a', '#9bcc5f', '#c792ea', '#cfd6df'];
+function nwOf(pl, price) { return pl.cash + C.reduce((a, c) => a + pl.h[c.k] * (price[c.k] ?? 100) + (pl.sh?.[c.k] ? Math.max(0, 2 * pl.se[c.k] - pl.sh[c.k] * (price[c.k] ?? 100)) : 0), 0); }
+function raceHistory() {
+  // net worth before every roll we know about (from the roll's snapshot), then what the board shows now
+  const pts = EVENTS.filter(e => e.kind === 'roll' && e.payload.snap).map(e => e.payload.snap.players.map(pl => nwOf(pl, e.payload.snap.price)));
+  return [S.players.map(p => S.setup.cash * 100), ...pts].slice(-40);
+}
+function spark(vals, col) {
+  if (vals.length < 2) return '';
+  const lo = Math.min(...vals), hi = Math.max(...vals), span = Math.max(hi - lo, 1);
+  const d = vals.map((v, i) => `${(i / (vals.length - 1) * 72 + 1).toFixed(1)},${(22 - (v - lo) / span * 20).toFixed(1)}`).join(' ');
+  return `<svg viewBox="0 0 74 24" aria-hidden="true"><polyline points="${d}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+}
+function renderRace() {
+  const box = $('race'); if (!box || !V || !S) return;
+  const now = V.players.map(pl => nwOf(pl, V.price)), start = S.setup.cash * 100, max = Math.max(...now, start, 1);
+  const hist = raceHistory(); hist.push(now);
+  if (box.children.length !== S.players.length + 1) box.innerHTML = `<h3>Net worth <small>cash plus shares at today's prices</small></h3>` + S.players.map((p, i) => `<div class="rrow" id="rr-${i}" style="--pc:${PCOL[i % 6]}"><span class="nm"><i></i>${esc(p.name)}</span><span class="bar"><b></b></span><span class="val"></span><span class="sp"></span></div>`).join('');
+  const order = now.map((v, i) => ({ v, i })).sort((a, b) => b.v - a.v);
+  order.forEach(({ v, i }, place) => {
+    const row = $('rr-' + i); row.style.order = place; box.appendChild(row);
+    row.querySelector('.bar b').style.width = (v / max * 100).toFixed(1) + '%';
+    const diff = v - start;
+    row.querySelector('.val').innerHTML = `${money(v)}<small class="${diff > 0 ? 'u' : diff < 0 ? 'd' : ''}">${diff >= 0 ? '+' : '−'}${money(Math.abs(diff))}</small>`;
+    row.querySelector('.sp').innerHTML = spark(hist.map(h => h[i]), PCOL[i % 6]);
   });
 }
 function liveView() { V = { price: { ...S.price }, last: { ...S.last }, players: S.players.map(p => ({ cash: p.cash, h: { ...p.h }, sh: { ...(p.sh || {}) }, se: { ...(p.se || {}) } })) }; }
@@ -697,6 +770,7 @@ async function animateEvent(ev) {
     $('rollTitle').textContent = `${name} rolls`; $('rollCtl').innerHTML = ''; $('rollSub').textContent = p.auto ? 'Auto-roll: the turn timer ran out' : '';
     $('res').textContent = ''; $('res').className = 'res';
     if (ev.taunt) bubble(`<i>${esc(name)}:</i> ${esc(ev.taunt)}`, 'taunt');
+    if (!fast) SFX.play('dice');
     p.faces.forEach((f, d) => { if (!reduce && !fast) restart($('scene' + d), 'throw'); setCube(d, f, true) });
     await W(1150);
     if (!fast) p.faces.forEach((f, d) => settleCube(d, f));
@@ -824,6 +898,7 @@ function renderRoll() {
   const r = $('res'); r.textContent = S.lastRoll ? S.lastRoll.text : 'Each hole is 5¢. Dividends pay only when the peg is at or above par.'; r.className = 'res';
   if (S.lastRoll && !busy) S.lastRoll.faces.forEach((f, d) => setCube(d, f, false));
   if (mine) {
+    const tk = `${G.id || G.code}-${S.session}-${S.rollsLeft}`; if (turnKey !== tk) { if (turnKey !== null) SFX.play('turn'); turnKey = tk; }
     if (!tauntOpts.length) tauntOpts = tauntOptions(vars(), 4, seen);
     $('rollCtl').innerHTML = `<div class="taunts"><span class="lbl">Say something as you roll (optional)</span>${tauntOpts.map((t, i) => `<button data-taunt="${i}" class="${taunt === t ? 'on' : ''}">${esc(t.text)}</button>`).join('')}<button data-act="moreTaunts" aria-label="Show different lines">↻ More</button></div>
       <div class="emojis">${EMOJI.map(x => `<button data-temo="${x}" class="${tauntEmoji === x ? 'on' : ''}" aria-label="Add ${x}">${x}</button>`).join('')}</div>
@@ -841,7 +916,7 @@ function autoLot() {
   if (me.cash >= lot * cheapest) return;
   lot = [5000, 2000, 1000, 500].find(l => me.cash >= l * cheapest) || 500;
 }
-let tradeKey = null;
+let tradeKey = null, turnKey = null;
 function renderTrade() {
   if (tradeKey !== S.session) { tradeKey = S.session; autoLot(); }
   const me = S.players[ME.seat], open = G.status === 'active', others = S.players.filter(p => !p.ai);
@@ -1046,6 +1121,7 @@ document.addEventListener('submit', async e => {
 document.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'r') && S?.phase === 'roll' && S.turn === ME?.seat && !busy && !replaying && !/INPUT|SELECT|BUTTON|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); doRoll(); } });
 
 /* ---------- start ---------- */
+$('sndWrap').innerHTML = soundBtnHtml();
 const q = new URLSearchParams(location.search);
 if (q.get('p')) loadPlayer(q.get('p'));
 else if (q.get('h')) showLinks(q.get('h'));

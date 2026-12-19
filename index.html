@@ -35,6 +35,9 @@ header{padding:18px 0 10px}
 header .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:6px 20px}
 header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;letter-spacing:.01em}
 #status{color:var(--mute)}
+.hdr{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.sndbtn{min-height:34px;padding:0 12px;font-size:14px;border-radius:17px;margin-left:10px}
+
 #status b{color:var(--ink)}
 .tape{background:var(--deep);border-block:1px solid var(--line);overflow:hidden;white-space:nowrap;font-family:"Big Shoulders Display",sans-serif;font-weight:600;font-size:19px}
 .tape div{display:inline-block;padding:6px 0;animation:tape 34s linear infinite}
@@ -42,7 +45,7 @@ header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;let
 .tape .u{color:var(--up)}.tape .d{color:var(--dn)}
 @keyframes tape{to{transform:translateX(-50%)}}
 </style>
-<header><div class="wrap"><h1>Closing Bell</h1><div id="status">Set up a game to open the market</div></div></header>
+<header><div class="wrap"><h1>Closing Bell</h1><div class="hdr"><div id="status">Set up a game to open the market</div><span id="sndWrap"></span></div></div></header>
 <div class="tape" aria-hidden="true"><div id="tape"></div></div>
 
 <style>
@@ -254,6 +257,34 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 </div></main>
 
 <script>
+/* ---------- sound: small original cues made in the browser, with an on/off switch that's remembered ---------- */
+const SFX = (() => {
+  let ac = null, master = null, on = (() => { try { return localStorage.getItem('cb_sound') !== 'off'; } catch { return true; } })(), last = {};
+  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); master = ac.createGain(); master.gain.value = 0.22; master.connect(ac.destination); } if (ac.state === 'suspended') ac.resume(); return ac; };
+  const tone = (f, t0, dur, type = 'sine', vol = 1, f2 = null) => { const a = ac, o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + dur); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.05); };
+  const ding = (t0, vol = 0.7) => { tone(1318, t0, 1.1, 'sine', vol); tone(2637, t0, 0.5, 'sine', vol * 0.25); tone(3950, t0, 0.25, 'sine', vol * 0.1); };
+  const click = (t0, vol) => { const a = ac, n = Math.floor(a.sampleRate * 0.03), b = a.createBuffer(1, n, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'bandpass'; f.frequency.value = 1800 + Math.random() * 1600; f.Q.value = 1.2; g.gain.value = vol; s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t0); };
+  const P = {
+    dice: t => { for (let i = 0; i < 7; i++) click(t + i * 0.07 + Math.random() * 0.03, 0.9 - i * 0.08); },
+    bell: t => { ding(t); ding(t + 0.32); ding(t + 0.64); },
+    ding: t => ding(t, 0.5),
+    up: t => { tone(523, t, 0.16, 'triangle', 0.35); tone(659, t + 0.1, 0.22, 'triangle', 0.35); },
+    down: t => { tone(440, t, 0.16, 'triangle', 0.3); tone(349, t + 0.1, 0.26, 'triangle', 0.3); },
+    coin: t => { tone(1568, t, 0.12, 'square', 0.12); tone(2093, t + 0.08, 0.35, 'square', 0.12); },
+    split: t => { [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * 0.08, 0.35, 'triangle', 0.35)); },
+    crash: t => { tone(220, t, 0.7, 'sawtooth', 0.18, 55); tone(110, t, 0.5, 'sine', 0.5, 40); },
+    turn: t => { tone(784, t, 0.25, 'sine', 0.4); tone(1175, t + 0.15, 0.4, 'sine', 0.35); },
+  };
+  return {
+    get on() { return on; },
+    toggle() { on = !on; try { localStorage.setItem('cb_sound', on ? 'on' : 'off'); } catch {} if (on) this.play('ding'); return on; },
+    play(name) { if (!on || !P[name]) return; const now = performance.now(); if (last[name] && now - last[name] < 1200) return; last[name] = now; const a = ctx(); if (!a) return; try { P[name](a.currentTime + 0.02); } catch {} },
+    // pick a cue from a board banner, so every game event sounds the same in both games
+    banner(text, cls) { text = String(text); if (/splits/i.test(text)) this.play('split'); else if (/crash/i.test(text)) this.play('crash'); else if (/closing bell|final bell|opening bell/i.test(text)) this.play('bell'); else if (/^Market day/i.test(text)) this.play('ding'); else if (cls === 'div' && !/nobody/.test(text)) this.play('coin'); else if (cls === 'up') this.play('up'); else if (cls === 'down') this.play('down'); },
+  };
+})();
+function soundBtnHtml() { return `<button class="sndbtn" id="sndBtn" aria-pressed="${SFX.on}" title="Sound on or off">${SFX.on ? '🔊 Sound on' : '🔈 Sound off'}</button>`; }
+document.addEventListener('click', e => { const b = e.target.closest('#sndBtn'); if (!b) return; SFX.toggle(); b.outerHTML = soundBtnHtml(); });
 {
 const C=[
  {k:'gold',n:'Gold',c:'#f2c230',g:'rgba(80,45,0,.75)',s:'<path d="M2 19l3.5-8h13L22 19z"/><path d="M7 10l2-5h6l2 5z" opacity=".75"/>'},
@@ -322,6 +353,7 @@ function drawBoard(){
  $('tape').innerHTML=t+t+t+t;
 }
 function banner(text,cls=''){
+ SFX.banner(text,cls);
  const b=$('banner');b.className='banner';b.textContent=text;void b.offsetWidth;b.className='banner go '+cls;
 }
 function restart(el,cls){el.classList.remove(cls);void el.offsetWidth;el.classList.add(cls)}
@@ -418,6 +450,7 @@ async function roll(auto){
  busy=true;render();
  const f=[rnd(6),rnd(6),rnd(6)];
  S.diceF=f;
+ SFX.play('dice');
  [0,1,2].forEach(d=>{if(!reduce)restart($('scene'+d),'throw');setCube(d,f[d],true)});
  await sleep(T(1150));
  [0,1,2].forEach(d=>settleCube(d,f[d]));
@@ -593,6 +626,7 @@ document.addEventListener('input',e=>{
 document.addEventListener('keydown',e=>{if((e.key===' '||e.key==='r')&&S.phase==='roll'&&!/INPUT|SELECT|BUTTON/.test(document.activeElement.tagName)){e.preventDefault();roll()}});
 
 function boot(d){
+ $('sndWrap').innerHTML=soundBtnHtml();
  if(d&&d.state&&d.state.setup)S=Object.assign(JSON.parse(JSON.stringify(DEF)),d.state);
  S.setup.ai??=DEF.setup.ai.slice();
  C.forEach(c=>{S.price[c.k]??=100;S.last[c.k]??=0});
