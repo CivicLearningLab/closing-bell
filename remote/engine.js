@@ -186,7 +186,7 @@ function closeMarket(s, events, now, rng) {
   });
   if (s.session >= s.setup.days) { endGame(s, events, rng); return; }
   s.session++; s.phase = 'roll'; s.rollsLeft = s.setup.rounds * s.players.length; s.warned = false;
-  s.dayStart = s.players.map(p => netWorth(s, p)); s.dayPrice = { ...s.price };
+  s.dayStart = s.players.map(p => netWorth(s, p)); s.dayPrice = { ...s.price }; s.dayChg = {};
   events.push({ kind: 'day_open', payload: { session: s.session, text: pick(ANNOUNCE.day_open, { day: s.session }, rng) } });
   startTurn(s, events, now);
 }
@@ -227,7 +227,7 @@ function doRoll(s, events, now, rng, auto, taunt) {
     } else { ev.type = 'nodiv'; msg = `${c.n} is below par, so no dividend is paid.`; }
   } else {
     const d = a === 'up' ? m : -m, to = s.price[k] + d;
-    ev.to = Math.max(0, Math.min(200, to)); s.price[k] = to; s.last[k] = d;
+    ev.to = Math.max(0, Math.min(200, to)); s.price[k] = to; s.last[k] = d; (s.dayChg ||= {})[k] = (s.dayChg[k] || 0) + d;
     if (to >= 200) {
       ev.type = 'split'; s.price[k] = 100; s.players.forEach(pl => { if (pl.h[k]) pl.stats.splits++; pl.h[k] *= 2; });
       msg = `${c.n} hits $2.00 and splits! Everyone's ${c.n} shares double, and the price resets to $1.00.`;
@@ -321,7 +321,7 @@ export function advance(s0, now = Date.now(), rng = Math.random) {
     if (s.phase === 'roll') {
       const p = s.players[s.turn];
       if (p.ai) { doRoll(s, events, now, rng, false, rng() < 0.2 ? botTaunt(s, rng) : null); continue; }
-      if (s.deadline && now >= s.deadline) { skipTurn(s, events, now, rng); continue; }
+      if (s.deadline && now >= s.deadline) { if (s.setup.autoRoll) doRoll(s, events, now, rng, true, null); else skipTurn(s, events, now, rng); continue; }
     } else if (s.phase === 'trade') {
       if (s.players.every(q => q.done) || (s.deadline && now >= s.deadline)) {
         s.players.forEach((p, i) => { if (!p.done) { p.done = true; events.push(tradesEvent(s, i)); } });

@@ -42,6 +42,7 @@ header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;let
 .tape{background:var(--deep);border-block:1px solid var(--line);overflow:hidden;white-space:nowrap;font-family:"Big Shoulders Display",sans-serif;font-weight:600;font-size:19px}
 .tape div{display:inline-block;padding:6px 0;animation:tape 34s linear infinite}
 .tape span{margin-right:34px}
+.tape .lbl{color:var(--mute)}
 .tape .u{color:var(--up)}.tape .d{color:var(--dn)}
 @keyframes tape{to{transform:translateX(-50%)}}
 </style>
@@ -349,7 +350,8 @@ function drawBoard(){
   ch.textContent=d>0?`▲${d}¢`:d<0?`▼${-d}¢`:(p===100?'par':'—');
   ch.className='chg '+(d>0?'u':d<0?'d':'');
  });
- const t=C.map(c=>{const d=S.last[c.k]||0;return `<span>${c.n} ${px(S.price[c.k]??100)} <b class="${d>0?'u':d<0?'d':''}">${d>0?'▲'+d:d<0?'▼'+(-d):'•'}</b></span>`}).join('');
+ const day=S.dayChg,lbl=day&&S.session?`<span class="lbl">Market day ${S.session}${S.phase==='roll'?' so far':''}:</span>`:'';
+ const t=lbl+C.map(c=>{const d=day?(day[c.k]||0):(S.last[c.k]||0);return `<span>${c.n} ${px(S.price[c.k]??100)} <b class="${d>0?'u':d<0?'d':''}">${d>0?'▲'+d:d<0?'▼'+(-d):'•'}</b></span>`}).join('');
  $('tape').innerHTML=t+t+t+t;
 }
 function banner(text,cls=''){
@@ -476,7 +478,7 @@ async function resolve([k,a,m]){
   const d=a==='up'?m:-m,from=S.price[k],to=from+d;
   banner(`${c.n} ${a==='up'?'▲ up':'▼ down'} ${m}¢`,a);
   await hopPeg(k,from,Math.max(0,Math.min(200,to)));
-  S.price[k]=to;S.last[k]=d;
+  S.price[k]=to;S.last[k]=d;(S.dayChg||={})[k]=(S.dayChg[k]||0)+d;
   if(to>=200){
    banner(`${c.n} splits! Shares double`,'');
    await splitFx(k);
@@ -507,7 +509,7 @@ function startGame(){
  setTimeout(()=>banner('Opening bell'),50);
 }
 function closeMarket(){
- S.session++;S.phase='roll';S.rollsLeft=S.setup.rounds*S.players.length;S.undo=[];S.res=null;
+ S.session++;S.dayChg={};S.phase='roll';S.rollsLeft=S.setup.rounds*S.players.length;S.undo=[];S.res=null;
  log(`Market day ${S.session} of ${S.setup.days} begins.`,'sys');render();
  banner(`Market day ${S.session}`);
 }

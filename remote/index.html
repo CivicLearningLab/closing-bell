@@ -44,6 +44,7 @@ header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;let
 .tape{background:var(--deep);border-block:1px solid var(--line);overflow:hidden;white-space:nowrap;font-family:"Big Shoulders Display",sans-serif;font-weight:600;font-size:19px}
 .tape div{display:inline-block;padding:6px 0;animation:tape 34s linear infinite}
 .tape span{margin-right:34px}
+.tape .lbl{color:var(--mute)}
 .tape .u{color:var(--up)}.tape .d{color:var(--dn)}
 @keyframes tape{to{transform:translateX(-50%)}}
 
@@ -499,10 +500,10 @@ function showHome() {
     <div><label for="cash">Starting cash</label><select id="cash"><option value="2500">$2,500</option><option value="5000">$5,000</option><option value="10000">$10,000</option></select></div>
     <div><label for="rounds">Rounds per market day</label><select id="rounds">${[1,2,3,5,10,15].map(n => `<option value="${n}">${n} round${n > 1 ? 's' : ''}</option>`).join('')}</select></div>
     <div><label for="days">Market days</label><select id="days"><option value="3">3 days (quick)</option><option value="4">4 days</option><option value="6">6 days</option><option value="8">8 days</option><option value="10">10 days (long)</option></select></div>
-    <div><label for="turnHours">Time to roll</label><select id="turnHours"><option value="0.5">30 minutes</option><option value="1">1 hour</option><option value="2">2 hours</option><option value="4">4 hours</option></select></div>
-    <div><label for="tradeHours">Time to trade</label><select id="tradeHours"><option value="2">2 hours</option><option value="4">4 hours</option><option value="8">8 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></div>
+    <div><label for="turnHours">Time to roll</label><select id="turnHours"><option value="0.0833333">5 minutes (fast game)</option><option value="0.25">15 minutes</option><option value="0.5">30 minutes</option><option value="1">1 hour</option><option value="2">2 hours</option><option value="4">4 hours</option></select></div>
+    <div><label for="tradeHours">Time to trade</label><select id="tradeHours"><option value="0.5">30 minutes (fast game)</option><option value="1">1 hour</option><option value="2">2 hours</option><option value="4">4 hours</option><option value="8">8 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></div>
   </div>
-  <p class="note">Market mood only weights the Up / Down / Dividend die; the commodity and amount dice stay fair. A player who doesn't roll in time is skipped with no penalty.</p>
+  <p class="note">Market mood only weights the Up / Down / Dividend die; the commodity and amount dice stay fair. If someone doesn't roll in time, the game rolls for them so it keeps moving.</p>
   <label class="chk" for="invite"><input type="checkbox" id="invite"> Invite people first. Each person gets a text (or uses their link) to join or pass. The game starts when everyone answers, or after 2 hours without anyone who hasn't.</label>
   <label class="chk" for="shorts"><input type="checkbox" id="shorts"> Allow short selling (betting a stock will fall). Off by default. <a href="#shorthelp" data-act="shorthelp" style="color:var(--brass2)">How it works</a></label>
   <div id="shortHelp" class="note" hidden>${SHORT_HELP}</div>
@@ -715,7 +716,9 @@ function drawBoard(animating) {
     $('col-' + c.k).setAttribute('aria-label', `${c.n} at ${px(p)}`);
     const ch = $('chg-' + c.k); ch.textContent = d > 0 ? `▲${d}¢` : d < 0 ? `▼${-d}¢` : (p === 100 ? 'par' : '—'); ch.className = 'chg ' + (d > 0 ? 'u' : d < 0 ? 'd' : '');
   });
-  const t = C.map(c => { const d = V.last?.[c.k] || 0; return `<span>${c.n} ${px(V.price[c.k] ?? 100)} <b class="${d > 0 ? 'u' : d < 0 ? 'd' : ''}">${d > 0 ? '▲' + d : d < 0 ? '▼' + (-d) : '•'}</b></span>` }).join('');
+  // the tape shows each stock's total move since this market day opened (or the last roll, for games from before this was added)
+  const day = S?.dayChg, lbl = day && S.session ? `<span class="lbl">Market day ${S.session}${S.phase === 'roll' ? ' so far' : ''}:</span>` : '';
+  const t = lbl + C.map(c => { const d = day ? (day[c.k] || 0) : (V.last?.[c.k] || 0); return `<span>${c.n} ${px(V.price[c.k] ?? 100)} <b class="${d > 0 ? 'u' : d < 0 ? 'd' : ''}">${d > 0 ? '▲' + d : d < 0 ? '▼' + (-d) : '•'}</b></span>` }).join('');
   $('tape').innerHTML = t + t + t + t;
 }
 function nwV(p) { return p.cash + C.reduce((a, c) => a + p.h[c.k] * (V.price[c.k] ?? 100) + (p.sh?.[c.k] ? Math.max(0, 2 * p.se[c.k] - p.sh[c.k] * (V.price[c.k] ?? 100)) : 0), 0); }
@@ -968,7 +971,7 @@ async function sync(animate = true) {
   if (MSGS.length > prevMsgs && $('chat').hidden) $('chatBtn').textContent = `Table talk (${MSGS.length - prevMsgs} new)`;
   return fresh;
 }
-let pollTimer = null, quietSince = Date.now(), lastInput = Date.now();
+let pollTimer = null, quietSince = Date.now(), lastInput = Date.now(), lastNudge = 0;
 // "Live" = this page is on screen and the person touched it in the last 5 minutes. The server skips turn texts for live players.
 const isLive = () => document.visibilityState === 'visible' && Date.now() - lastInput < 5 * 60e3;
 ['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'].forEach(ev => addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true }));
@@ -977,6 +980,7 @@ async function poll() {
   const idle = Date.now() - quietSince > 10 * 60e3 && !isLive();
   pollTimer = setTimeout(async () => {
     if (isLive() && TOKEN) rpc('i_am_here', { p_token: TOKEN }).catch(() => {});
+    if (TOKEN && G?.status === 'active' && S?.deadline && Date.now() > S.deadline + 3000 && Date.now() - lastNudge > 20e3) { lastNudge = Date.now(); play('nudge', { token: TOKEN }).catch(() => {}); }
     if (document.visibilityState === 'visible' && !busy && !replaying) {
       try {
         const v = await rpc('game_version', { p_token: TOKEN });
@@ -1042,10 +1046,10 @@ function renderRoll() {
     $('rollCtl').innerHTML = `<div class="taunts"><span class="lbl">Say something as you roll (optional)</span>${tauntOpts.map((t, i) => `<button data-taunt="${i}" class="${taunt === t ? 'on' : ''}">${esc(t.text)}</button>`).join('')}<button data-act="moreTaunts" aria-label="Show different lines">↻ More</button></div>
       <div class="emojis">${EMOJI.map(x => `<button data-temo="${x}" class="${tauntEmoji === x ? 'on' : ''}" aria-label="Add ${x}">${x}</button>`).join('')}</div>
       <button class="big" id="rollBtn" ${busy ? 'disabled' : ''}>${busy ? 'Dice are rolling…' : `${esc(p.name)}, roll the dice`}</button>`;
-    $('rollSub').textContent = S.deadline ? `Roll by ${when(S.deadline)}, or your turn is skipped (no penalty).` : '';
+    $('rollSub').textContent = S.deadline ? (S.setup.autoRoll ? `Roll by ${when(S.deadline)}, or the game rolls for you.` : `Roll by ${when(S.deadline)}, or your turn is skipped (no penalty).`) : '';
   } else {
     $('rollCtl').innerHTML = `<div class="wait"><p>Waiting on</p><p class="who">${esc(p.name)}${p.ai ? ' (computer)' : ''}</p></div>`;
-    $('rollSub').textContent = G.status !== 'active' ? '' : S.deadline ? `Their turn is skipped at ${when(S.deadline)} if they haven't rolled. You can close this page. Come back anytime and the game will catch you up.` : '';
+    $('rollSub').textContent = G.status !== 'active' ? '' : S.deadline ? `${S.setup.autoRoll ? 'The game rolls for them' : 'Their turn is skipped'} at ${when(S.deadline)} if they haven't rolled. You can close this page. Come back anytime and the game will catch you up.` : '';
   }
 }
 // Drop to the biggest lot the player can still afford (e.g. $500 left of cheap stock → 500), so Buy buttons stay usable.

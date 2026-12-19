@@ -108,7 +108,7 @@ async function messageFor(kind: string, state: any, p: any) {
   if (kind === 'start') return `Closing Bell: Your game has started! Trading is open until ${fmtTime(state.deadline, tz)}. Pick your stocks: ${link} Reply STOP to opt out.`;
   if (kind === 'turn') return `Closing Bell: It's your turn to roll, ${p.name}. Market day ${state.session} of ${state.setup.days}. Play here: ${link} Reply STOP to opt out.`;
   if (kind === 'trade') return `Closing Bell: The market has closed and trading is open until ${fmtTime(state.deadline, tz)}. Make your trades: ${link} Reply STOP to opt out.`;
-  if (kind === 'warn') return `Closing Bell: Reminder, ${p.name}, your roll is waiting. Your turn will be skipped at ${fmtTime(state.deadline, tz)} if you haven't rolled by then. ${link} Reply STOP to opt out.`;
+  if (kind === 'warn') return `Closing Bell: Reminder, ${p.name}, your roll is waiting. ${state.setup.autoRoll ? 'The game will roll for you' : 'Your turn will be skipped'} at ${fmtTime(state.deadline, tz)} if you haven't rolled by then. ${link} Reply STOP to opt out.`;
   const r = state.final, w = r[0], mine = r.findIndex((x: any) => x.i === p.seat);
   return `Closing Bell: Final bell! ${state.players[w.i].name} won the game with ${E.money(w.v)}. You finished ${ord(mine + 1)} with ${E.money(r[mine].v)}. See the results: ${link} Reply STOP to opt out.`;
 }
@@ -158,10 +158,11 @@ async function create(b: any, extra: any = {}) {
     mood: ['balanced', 'bull', 'volatile', 'dividends'].includes(s.mood) ? s.mood : 'balanced',
     cash: [2500, 5000, 10000].includes(+s.cash) ? +s.cash : 5000,
     rounds: [1, 2, 3, 5, 10, 15].includes(+s.rounds) ? +s.rounds : 2, days: Math.min(12, Math.max(2, +s.days || 6)),
-    turnHours: Math.min(24, Math.max(0.25, +s.turnHours || 2)), tradeHours: Math.min(48, Math.max(0.5, +s.tradeHours || 8)),
+    turnHours: Math.min(24, Math.max(1 / 12, +s.turnHours || 2)), tradeHours: Math.min(48, Math.max(0.5, +s.tradeHours || 8)),
     quietStart: s.quiet === false ? null : 22, quietEnd: s.quiet === false ? null : 8, allUS: s.quiet !== false,
     tz: typeof s.tz === 'string' && s.tz.length < 60 ? s.tz : 'America/Chicago',
     shorts: !!s.shorts,
+    autoRoll: s.autoRoll !== false,   // when the roll timer runs out, the server rolls for them (older games skip the turn)
   };
   // family leaderboard: join the family of an earlier game (by its host link) or start a new family
   let family = extra.family_id || null;
@@ -363,6 +364,13 @@ Deno.serve(async req => {
         return json({ ok: true, version: r.version });
       }
       case 'tick': return json(await tick());
+      case 'nudge': {   // a player's page noticed a timer ran out: run the clock now instead of waiting for the 5-minute tick
+        const me = await loadByToken(b.token);
+        const g = await loadGame(me.game_id);
+        if (g.status !== 'active' || !E.advance(g.state, Date.now()).events.length) return json({ ok: true, moved: false });
+        const r = await mutate(me.game_id, s => ({ state: s, events: [] }));
+        return json({ ok: true, moved: true, version: r.version });
+      }
       case 'ask_names': return json(await askNames(b));
       default: return json({ error: 'Unknown action' }, 400);
     }
