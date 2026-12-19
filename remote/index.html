@@ -246,6 +246,10 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .picker form{display:flex;gap:6px;margin-top:8px}
 .picker input{min-height:36px}
 .picker form button{min-height:36px}
+.emojis{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin:6px 0}
+.emojis button{min-height:36px;min-width:40px;padding:0 6px;font-size:20px;border-radius:10px;background:#2c1b10;line-height:1}
+.emojis button.on{background:var(--ivory);border-color:var(--brass2)}
+.mine li{margin:4px 0}.mine small{color:var(--mute)}.mine button{min-height:30px;font-size:13px;padding:0 10px;margin-left:6px}
 .chatbtn{position:fixed;right:16px;bottom:16px;z-index:40;box-shadow:0 6px 18px rgba(0,0,0,.5);background:var(--brass);color:#24130a;font-weight:700;border-color:var(--brass2)}
 .chatbtn:hover:not(:disabled){background:var(--brass2)}
 .chat{position:fixed;right:16px;bottom:72px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:min(520px,70vh);display:flex;flex-direction:column;padding:12px}
@@ -302,6 +306,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 import * as E from './engine.js';
 import { suggest, tagsForRoll, tagsForTrades, tauntOptions } from './reactions.js';
 
+const EMOJI = ['😂','🔥','💸','🤑','📈','📉','😱','😭','👏','🙌','👀','😎','🙃','🤞','🎲','🐂','🐻','💀','🫡','❤️'];
 const SUPA = 'https://gktluxvvexeapcylsinv.supabase.co';
 const KEY = 'sb_publishable__EfhYFMG6zRneNZ75Bqqxg_4vpfL-5l';
 const BASE = location.origin + location.pathname;
@@ -364,7 +369,7 @@ function when(ms) {
 const setup = { np: 3, seats: [
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: 'Ada', ai: true, phone: '' },
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }],
-  cash: 5000, rounds: 2, days: 6, turnHours: 12, tradeHours: 24, quiet: true };
+  cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, mood: 'balanced' };
 
 function showHome() {
   $('home').hidden = false;
@@ -372,22 +377,34 @@ function showHome() {
   $('home').innerHTML = `
   <h2>Remote play</h2>
   <p class="lead">Play one game with family anywhere, each on their own phone, whenever it suits them. Everyone gets a private link. When you open it, you watch the rolls you missed play out on the board, then take your turn.</p>
-  ${mine.length ? `<p class="note"><b>Your games on this device:</b></p><ul class="mine">${mine.slice(-6).reverse().map(g => `<li><a href="?h=${esc(g.host)}">${esc(g.name)}</a> · started ${new Date(g.at).toLocaleDateString()}</li>`).join('')}</ul>` : ''}
+  <div id="mine"></div>
   <label>How many seats?</label>
   <div class="seg" id="np"></div>
   <div id="seatRows" style="margin-top:10px"></div>
   <p class="note">Phone numbers are optional, and only you see them. Once turn texts are switched on, each person texts <b>JOIN</b> to <b>(931) 465-3875</b> one time to start getting them. Until then, you send each person their link yourself.</p>
   <div class="opts">
+    <div><label for="mood">Market mood (weights only the Up / Down / Dividend die)</label><select id="mood">${Object.entries(E.MOODS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('')}</select></div>
     <div><label for="cash">Starting cash</label><select id="cash"><option value="2500">$2,500</option><option value="5000">$5,000</option><option value="10000">$10,000</option></select></div>
     <div><label for="rounds">Rounds of rolling per market day</label><select id="rounds"><option value="1">1 round</option><option value="2">2 rounds</option><option value="3">3 rounds</option></select></div>
     <div><label for="days">Market days in the game</label><select id="days"><option value="3">3 days (quick)</option><option value="4">4 days</option><option value="6">6 days</option><option value="8">8 days</option><option value="10">10 days (long)</option></select></div>
-    <div><label for="turnHours">Time to roll before auto-roll</label><select id="turnHours"><option value="2">2 hours</option><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></div>
-    <div><label for="tradeHours">Time to trade</label><select id="tradeHours"><option value="6">6 hours</option><option value="12">12 hours</option><option value="24">24 hours</option><option value="48">48 hours</option></select></div>
+    <div><label for="turnHours">Time to roll before the turn is skipped</label><select id="turnHours"><option value="0.5">30 minutes</option><option value="1">1 hour</option><option value="2">2 hours</option><option value="4">4 hours</option></select></div>
+    <div><label for="tradeHours">Time to trade</label><select id="tradeHours"><option value="2">2 hours</option><option value="4">4 hours</option><option value="8">8 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></div>
   </div>
-  <label class="chk" for="quiet"><input type="checkbox" id="quiet"> Quiet hours: no deadlines or texts between 10 PM and 8 AM</label>
+  <label class="chk" for="quiet"><input type="checkbox" id="quiet"> Quiet hours: no texts, and timers pause, whenever it's 10 PM to 8 AM in any US time zone (play window about 11 AM to 10 PM Eastern, 8 AM to 7 PM Pacific)</label>
   <div id="homeErr"></div>
   <button class="big" id="createBtn">Create the game and get links</button>`;
-  renderSetup();
+  renderSetup(); renderMine();
+}
+async function renderMine() {
+  const all = store.get('cb_games', []);
+  if (!all.length) { $('mine').innerHTML = ''; return; }
+  const info = await Promise.all(all.map(g => rpc('host_get_links', { p_host_token: g.host }).catch(() => undefined)));
+  // drop games that were ended early or no longer exist; keep finished ones so you can see results
+  const rows = all.map((g, i) => ({ g, d: info[i] })).filter(r => r.d === undefined || (r.d && r.d.status !== 'abandoned'));
+  store.set('cb_games', rows.map(r => r.g));
+  const tag = d => !d ? '' : d.status === 'finished' ? ' · <b>finished</b>' : ' · in progress';
+  $('mine').innerHTML = rows.length ? `<p class="note"><b>Your games on this device:</b></p><ul class="mine">${rows.slice(-8).reverse().map(({ g, d }) =>
+    `<li><a href="?h=${esc(g.host)}">${esc(g.name)}</a> <small>· started ${new Date(g.at).toLocaleDateString()}${tag(d)}</small><button data-forget="${esc(g.host)}" aria-label="Remove ${esc(g.name)} from this list">Remove</button></li>`).join('')}</ul>` : '';
 }
 function renderSetup() {
   $('np').innerHTML = [2,3,4,5,6].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
@@ -397,18 +414,20 @@ function renderSetup() {
     <select data-f="ai" data-i="${i}" aria-label="Seat ${i + 1} is played by" ${i === 0 ? 'disabled' : ''}><option value="h" ${!s.ai ? 'selected' : ''}>Human</option><option value="c" ${s.ai ? 'selected' : ''}>Computer</option></select>
     <input class="ph" data-f="phone" data-i="${i}" type="tel" inputmode="tel" value="${esc(s.phone)}" placeholder="Mobile (optional)" ${s.ai ? 'hidden' : ''} autocomplete="off" aria-label="Seat ${i + 1} mobile number">
   </div>`).join('');
-  ['cash','rounds','days','turnHours','tradeHours'].forEach(k => $(k).value = setup[k]);
+  ['cash','rounds','days','turnHours','tradeHours','mood'].forEach(k => $(k).value = setup[k]);
   $('quiet').checked = setup.quiet;
 }
 $('home').addEventListener('click', async e => {
   const n = e.target.closest('[data-n]'); if (n) { setup.np = +n.dataset.n; renderSetup(); return; }
   if (e.target.id === 'createBtn') createGame(e.target);
+  const f = e.target.closest('[data-forget]'); if (f) { store.set('cb_games', store.get('cb_games', []).filter(g => g.host !== f.dataset.forget)); renderMine(); }
 });
 $('home').addEventListener('input', e => {
   const t = e.target, i = +t.dataset.i;
   if (t.dataset.f === 'name') setup.seats[i].name = t.value;
   else if (t.dataset.f === 'phone') setup.seats[i].phone = t.value;
   else if (t.dataset.f === 'ai') { setup.seats[i].ai = t.value === 'c'; renderSetup(); }
+  else if (t.id === 'mood') setup.mood = t.value;
   else if (['cash','rounds','days','turnHours','tradeHours'].includes(t.id)) setup[t.id] = +t.value;
   else if (t.id === 'quiet') setup.quiet = t.checked;
 });
@@ -421,7 +440,7 @@ async function createGame(btn) {
     const names = seats.map((s, i) => s.name.trim() || (s.ai ? ['Ada','Bix','Cleo','Dash','Ezra','Finn'][i] : `Player ${i + 1}`));
     const r = await play('create', {
       name: `${names[0]}'s game`,
-      setup: { cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      setup: { mood: setup.mood, cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
       players: seats.map((s, i) => ({ name: names[i], ai: s.ai, phone: s.ai ? null : s.phone.trim() || null }))
     });
     const mine = store.get('cb_games', []); mine.push({ host: r.host_token, name: `${names[0]}'s game`, at: Date.now(), me: r.players[0].token }); store.set('cb_games', mine);
@@ -441,7 +460,7 @@ async function showLinks(host) {
   const link = t => `${BASE}?p=${t}`;
   const first = d.players.find(p => !p.is_bot);
   $('links').innerHTML = `<h2>${esc(d.name)}</h2>
-   <p class="lead">Game code <b>${esc(d.code)}</b> · ${d.status === 'active' ? 'in progress' : esc(d.status)}. Send each person <b>their own</b> link: whoever opens a link plays that seat. Bookmark this page to get back to these links.</p>
+   <p class="lead">Game code <b>${esc(d.code)}</b> · ${({ active: 'in progress', finished: 'finished', abandoned: 'ended early' })[d.status] || esc(d.status)}. Send each person <b>their own</b> link: whoever opens a link plays that seat. Bookmark this page to get back to these links.</p>
    ${d.sms_enabled ? '' : '<p class="note">Automatic turn texts aren\'t switched on yet (waiting for carrier approval). Until then, the game doesn\'t text anyone, so tap <b>Text link</b> to send each link from your phone.</p>'}
    <ul class="links">${d.players.map(p => p.is_bot ? `<li class="bot">${esc(p.name)} · computer player</li>` : `<li>
      <span class="who">${esc(p.name)}${p === first ? '<span class="you">you</span>' : ''}${p.phone_last4 ? (p.joined ? '<span class="pill ok">texts on</span>' : '<span class="pill wait">needs to text JOIN</span>') : ''}<small>${esc(link(p.token))}</small></span>
@@ -455,7 +474,7 @@ $('links').addEventListener('click', async e => {
   const c = e.target.closest('[data-copy]');
   if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1500); } catch { prompt('Copy this link:', c.dataset.copy); } }
   if (e.target.id === 'endBtn') {
-    if (e.target.dataset.sure) { await rpc('host_end_game', { p_host_token: new URLSearchParams(location.search).get('h') }); showLinks(new URLSearchParams(location.search).get('h')); }
+    if (e.target.dataset.sure) { const h = new URLSearchParams(location.search).get('h'); await rpc('host_end_game', { p_host_token: h }); store.set('cb_games', store.get('cb_games', []).filter(g => g.host !== h)); showLinks(h); }
     else { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to end the game for everyone'; }
   }
 });
@@ -465,6 +484,7 @@ $('links').addEventListener('click', async e => {
    ================================================================= */
 let TOKEN = null, G = null, ME = null, S = null, EVENTS = [], REACT = [], MSGS = [], PLAYERS = [];
 let V = null;            // what the board currently shows (changes during replay)
+let tauntEmoji = null;
 let busy = false, replaying = false, lastSeq = 0, version = -1, lot = 500, undoStack = [], taunt = null, tauntOpts = [], openPicker = null;
 
 function buildBoard() {
@@ -513,7 +533,7 @@ function renderSeats() {
     $('cash-' + i).textContent = money(vp.cash);
     $('snw-' + i).textContent = 'Net worth ' + money(nwV(vp));
     const held = C.filter(c => vp.h[c.k] > 0);
-    $('certs-' + i).innerHTML = held.length ? held.map(c => `<span class="cert ${c.dark ? 'dark' : ''}" style="--c:${c.c}" title="${c.n}">${c.n.slice(0, 4)} ${sh(vp.h[c.k])}</span>`).join('') : '<span class="none">No shares yet</span>';
+    $('certs-' + i).innerHTML = held.length ? held.map(c => `<span class="cert ${c.dark ? 'dark' : ''}" style="--c:${c.c}" title="${c.n}">${c.n} ${sh(vp.h[c.k])}</span>`).join('') : '<span class="none">No shares yet</span>';
   });
 }
 function liveView() { V = { price: { ...S.price }, last: { ...S.last }, players: S.players.map(p => ({ cash: p.cash, h: { ...p.h } })) }; }
@@ -610,7 +630,7 @@ async function animateEvent(ev) {
   } else if (ev.kind === 'trades') {
     const vp = V.players[p.seat]; if (vp) p.list.forEach(x => { vp.cash -= x.q * x.p; vp.h[x.k] += x.q; });
     renderSeats();
-  } else if (ev.kind === 'announce') { banner(p.text); await W(1300); }
+  } else if (ev.kind === 'announce' || ev.kind === 'skip') { banner(ev.kind === 'skip' ? `${name}: turn skipped` : p.text, ev.kind === 'skip' ? 'dim' : ''); await W(1300); }
   else if (ev.kind === 'day_open') { banner(`Market day ${p.session}`); await W(1000); }
   else if (ev.kind === 'trading_open' && p.session > 0) { banner('Closing bell · trade now'); await W(1000); }
   else if (ev.kind === 'game_end') { banner('Final bell'); await W(1200); }
@@ -618,7 +638,7 @@ async function animateEvent(ev) {
 const nameOf = pid => PLAYERS.find(p => p.id === pid)?.name || '?';
 
 async function replay(list, intro) {
-  const show = list.filter(e => ['roll', 'trades', 'announce', 'day_open', 'trading_open', 'game_end'].includes(e.kind));
+  const show = list.filter(e => ['roll', 'skip', 'trades', 'announce', 'day_open', 'trading_open', 'game_end'].includes(e.kind));
   if (!show.some(e => e.kind === 'roll')) return;
   replaying = true; fast = false;
   $('replaybar').hidden = !intro; $('replayText').innerHTML = `<b>Catching you up:</b> ${show.filter(e => e.kind === 'roll').length} roll${show.filter(e => e.kind === 'roll').length === 1 ? '' : 's'} since you were here`;
@@ -693,12 +713,7 @@ function render() {
   if (S.phase === 'end') renderEnd();
   renderLog(); renderChat();
 }
-function vars(extra = {}) {
-  const others = S.players.filter((p, i) => i !== ME.seat);
-  const L = S.leader != null && S.leader !== ME.seat ? S.players[S.leader].name : null;
-  const mine = C.filter(c => S.players[ME.seat].h[c.k] > 0);
-  return { name: S.players[ME.seat].name, target: others[rnd(others.length)]?.name, leader: L, stock: (mine[rnd(mine.length)] || C[rnd(6)]).n, ...extra };
-}
+function vars(extra = {}) { return { ...E.tauntVars(S, ME.seat), ...extra }; }
 function renderRoll() {
   const p = S.players[S.turn], mine = S.turn === ME.seat && G.status === 'active';
   $('rollTitle').textContent = `Market day ${S.session}`;
@@ -707,11 +722,12 @@ function renderRoll() {
   if (mine) {
     if (!tauntOpts.length) tauntOpts = tauntOptions(vars(), 4, seen);
     $('rollCtl').innerHTML = `<div class="taunts"><span class="lbl">Say something as you roll (optional)</span>${tauntOpts.map((t, i) => `<button data-taunt="${i}" class="${taunt === t ? 'on' : ''}">${esc(t.text)}</button>`).join('')}<button data-act="moreTaunts" aria-label="Show different lines">↻ More</button></div>
+      <div class="emojis">${EMOJI.slice(0, 12).map(x => `<button data-temo="${x}" class="${tauntEmoji === x ? 'on' : ''}" aria-label="Add ${x}">${x}</button>`).join('')}</div>
       <button class="big" id="rollBtn" ${busy ? 'disabled' : ''}>${busy ? 'Dice are rolling…' : `${esc(p.name)}, roll the dice`}</button>`;
-    $('rollSub').textContent = S.deadline ? `If you don't roll by ${when(S.deadline)}, the game rolls for you.` : '';
+    $('rollSub').textContent = S.deadline ? `Roll by ${when(S.deadline)}, or your turn is skipped (no penalty).` : '';
   } else {
     $('rollCtl').innerHTML = `<div class="wait"><p>Waiting on</p><p class="who">${esc(p.name)}${p.ai ? ' (computer)' : ''}</p></div>`;
-    $('rollSub').textContent = G.status !== 'active' ? '' : S.deadline ? `Auto-roll at ${when(S.deadline)} if they haven't rolled. You can close this page. Come back anytime and the game will catch you up.` : '';
+    $('rollSub').textContent = G.status !== 'active' ? '' : S.deadline ? `Their turn is skipped at ${when(S.deadline)} if they haven't rolled. You can close this page. Come back anytime and the game will catch you up.` : '';
   }
 }
 function renderTrade() {
@@ -741,13 +757,13 @@ function renderEnd() {
 }
 function logText(e) {
   const p = e.payload;
-  if (e.kind === 'roll' || e.kind === 'trades' || e.kind === 'announce' || e.kind === 'day_open' || e.kind === 'trading_open' || e.kind === 'open' || e.kind === 'game_end') return p.text;
+  if (e.kind === 'roll' || e.kind === 'skip' || e.kind === 'trades' || e.kind === 'announce' || e.kind === 'day_open' || e.kind === 'trading_open' || e.kind === 'open' || e.kind === 'game_end') return p.text;
   return null;
 }
 function renderLog() {
   const items = EVENTS.filter(e => logText(e)).slice(-150).reverse();
   $('log').innerHTML = items.map(e => {
-    const p = e.payload, cls = e.kind === 'roll' ? (p.type === 'split' ? 'split' : p.type === 'crash' ? 'crash' : p.type === 'div' ? 'div' : '') : e.kind === 'trades' ? '' : 'sys';
+    const p = e.payload, cls = e.kind === 'skip' ? 'sys' : e.kind === 'roll' ? (p.type === 'split' ? 'split' : p.type === 'crash' ? 'crash' : p.type === 'div' ? 'div' : '') : e.kind === 'trades' ? '' : 'sys';
     const rx = REACT.filter(r => r.event_seq === e.seq);
     const canReact = (e.kind === 'roll' || e.kind === 'trades') && p.seat !== ME.seat && G.status === 'active';
     return `<li class="${cls}">${e.taunt ? `<span class="tn">“${esc(e.taunt)}”</span>` : ''}${esc(logText(e))}
@@ -758,6 +774,7 @@ function renderLog() {
 let pickerOpts = [];
 function pickerHtml(e) {
   return `<div class="picker"><div class="chips">${pickerOpts.map((o, i) => `<button data-pick="${i}">${esc(o.text)}</button>`).join('')}<button data-act="morePick" aria-label="Show different reactions">↻ More</button></div>
+   <div class="emojis">${EMOJI.map(x => `<button data-emo="${x}" aria-label="React with ${x}">${x}</button>`).join('')}</div>
    <form data-own="${e.seq}"><input maxlength="140" placeholder="Or type your own" aria-label="Your reaction"><button>Send</button></form></div>`;
 }
 function optionsFor(seq) {
@@ -780,9 +797,9 @@ function renderChat() {
 async function doRoll() {
   if (busy) return; busy = true; render();
   try {
-    await play('roll', { token: TOKEN, taunt: taunt?.text || null });
+    await play('roll', { token: TOKEN, taunt: [taunt?.text, tauntEmoji].filter(Boolean).join(' ') || null });
     if (taunt) markLine(taunt.id);
-    taunt = null; tauntOpts = [];
+    taunt = null; tauntEmoji = null; tauntOpts = [];
     busy = false; await sync(true);
   } catch (e) { toast(e.message); busy = false; await sync(false).catch(() => {}); }
 }
@@ -813,6 +830,8 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'done') doDone();
   else if (t.dataset.react) { openPicker = +t.dataset.react; pickerOpts = optionsFor(openPicker); renderLog(); }
   else if (t.dataset.act === 'morePick') { pickerOpts = optionsFor(openPicker); renderLog(); }
+  else if (t.dataset.emo) sendReaction(openPicker, t.dataset.emo);
+  else if (t.dataset.temo) { tauntEmoji = tauntEmoji === t.dataset.temo ? null : t.dataset.temo; render(); }
   else if (t.dataset.pick != null) { const o = pickerOpts[+t.dataset.pick]; sendReaction(openPicker, o.text, o.id); }
   else if (t.id === 'chatBtn') { $('chat').hidden = !$('chat').hidden; $('chatBtn').textContent = $('chat').hidden ? 'Table talk' : 'Close table talk'; if (!$('chat').hidden) { renderChat(); $('chatIn').focus(); } }
 });

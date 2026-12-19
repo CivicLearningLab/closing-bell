@@ -527,7 +527,7 @@ function renderSeats(){
   $('cash-'+i).textContent=money(p.cash);
   $('snw-'+i).textContent='Net worth '+money(nw(p));
   const held=C.filter(c=>p.h[c.k]>0);
-  $('certs-'+i).innerHTML=held.length?held.map(c=>`<span class="cert ${c.dark?'dark':''}" style="--c:${c.c}" title="${c.n}">${c.n.slice(0,4)} ${sh(p.h[c.k])}</span>`).join(''):'<span class="none">No shares yet</span>';
+  $('certs-'+i).innerHTML=held.length?held.map(c=>`<span class="cert ${c.dark?'dark':''}" style="--c:${c.c}" title="${c.n}">${c.n} ${sh(p.h[c.k])}</span>`).join(''):'<span class="none">No shares yet</span>';
  });
 }
 function renderTrade(){

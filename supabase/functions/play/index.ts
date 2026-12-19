@@ -3,7 +3,7 @@
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
-import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/91d349ecc56a58147dbb6853e4ff85e0f354638a/remote/engine.js';
+import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/e535b97ad90df81197aafdaa78c6f162074095dc/remote/engine.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = {
@@ -89,18 +89,18 @@ async function afterCommit(g: any, state: any, events: any[], firstSeq: number) 
 function fmtTime(ms: number, tz: string) {
   const d = new Date(ms), now = new Date();
   const day = (x: Date) => new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric' }).format(x);
-  const t = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(d).replace(':00', '');
+  const t = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit', timeZoneName: 'short' }).format(d).replace(':00', '');
   if (day(d) === day(now)) return t;
   if (day(d) === day(new Date(now.getTime() + 864e5))) return t + ' tomorrow';
   return t + ' ' + new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long' }).format(d);
 }
-const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+const ord = (n: number) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
 async function messageFor(kind: string, state: any, p: any) {
   const base = await setting('game_url', 'https://civiclearninglab.github.io/closing-bell/remote/');
   const link = `${base}?p=${p.token}`, tz = state.setup.tz || 'America/Chicago';
   if (kind === 'turn') return `Closing Bell: It's your turn to roll, ${p.name}. Market day ${state.session} of ${state.setup.days}. Play here: ${link} Reply STOP to opt out.`;
   if (kind === 'trade') return `Closing Bell: The market has closed and trading is open until ${fmtTime(state.deadline, tz)}. Make your trades: ${link} Reply STOP to opt out.`;
-  if (kind === 'warn') return `Closing Bell: Reminder, ${p.name}, your roll is waiting. The game will roll for you at ${fmtTime(state.deadline, tz)} if you haven't by then. ${link} Reply STOP to opt out.`;
+  if (kind === 'warn') return `Closing Bell: Reminder, ${p.name}, your roll is waiting. Your turn will be skipped at ${fmtTime(state.deadline, tz)} if you haven't rolled by then. ${link} Reply STOP to opt out.`;
   const r = state.final, w = r[0], mine = r.findIndex((x: any) => x.i === p.seat);
   return `Closing Bell: Final bell! ${state.players[w.i].name} won the game with ${E.money(w.v)}. You finished ${ord(mine + 1)} with ${E.money(r[mine].v)}. See the results: ${link} Reply STOP to opt out.`;
 }
@@ -145,10 +145,11 @@ async function create(b: any) {
   if (!list.some((p: any) => !p.ai)) throw new UserError('At least one human player is needed');
   const s = b.setup || {};
   const setup = {
+    mood: ['balanced', 'bull', 'volatile', 'dividends'].includes(s.mood) ? s.mood : 'balanced',
     cash: [2500, 5000, 10000].includes(+s.cash) ? +s.cash : 5000,
     rounds: Math.min(5, Math.max(1, +s.rounds || 2)), days: Math.min(12, Math.max(2, +s.days || 6)),
-    turnHours: Math.min(72, Math.max(1, +s.turnHours || 12)), tradeHours: Math.min(96, Math.max(1, +s.tradeHours || 24)),
-    quietStart: s.quiet === false ? null : 22, quietEnd: s.quiet === false ? null : 8,
+    turnHours: Math.min(24, Math.max(0.25, +s.turnHours || 2)), tradeHours: Math.min(48, Math.max(0.5, +s.tradeHours || 8)),
+    quietStart: s.quiet === false ? null : 22, quietEnd: s.quiet === false ? null : 8, allUS: s.quiet !== false,
     tz: typeof s.tz === 'string' && s.tz.length < 60 ? s.tz : 'America/Chicago',
   };
   const players = list.map((p: any, i: number) => ({ name: String(p.name || '').trim().slice(0, 16) || `Player ${i + 1}`, ai: !!p.ai, phone: p.ai ? null : normPhone(p.phone) }));
