@@ -21,6 +21,17 @@ h2{font-size:22px;margin:36px 0 8px}
 .them{background:#e4e4e4}
 small,.muted{color:#5c514a}
 nav a{margin-right:14px}
+form.signup{border:2px solid #1b1410;border-radius:14px;padding:20px;margin:24px 0;background:#faf6ee}
+form.signup h3{margin:0 0 12px;font-size:22px}
+form.signup label{display:block;font-weight:600;margin:12px 0 4px}
+form.signup input[type=text],form.signup input[type=tel]{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #8a7a6c;border-radius:10px;background:#fff}
+form.signup .consent{display:flex;gap:10px;align-items:flex-start;font-weight:400;margin:16px 0}
+form.signup .consent input{width:22px;height:22px;flex:none;margin-top:3px}
+form.signup button{font:inherit;font-weight:700;padding:12px 22px;border-radius:10px;border:0;background:#1b1410;color:#fff;cursor:pointer}
+form.signup button:disabled{opacity:.5}
+.ok{background:#e6f4ea;border:1px solid #2d7a3e;border-radius:10px;padding:12px;margin-top:12px}
+.bad{background:#fdecea;border:1px solid #b3261e;border-radius:10px;padding:12px;margin-top:12px}
+.hp{position:absolute;left:-5000px}
 </style>
 </head>
 <body>
@@ -30,14 +41,31 @@ nav a{margin-right:14px}
 <p>Closing Bell is a private online board game played by friends and family. Players can choose to get a text message when it's their turn to roll the dice or when the trading period opens. The game is free and texts are sent only to people who sign up.</p>
 
 <h2 id="signup">How to sign up</h2>
+<p>There are two ways to sign up. Either one works, and you only need to do it once.</p>
+
+<form class="signup" id="signupForm" novalidate>
+<h3>Option 1: Sign up here</h3>
+<label for="name">First name or nickname</label>
+<input type="text" id="name" name="name" maxlength="40" autocomplete="given-name">
+<label for="phone">Mobile phone number</label>
+<input type="tel" id="phone" name="phone" inputmode="tel" autocomplete="tel" placeholder="(555) 555-5555" required>
+<input class="hp" type="text" name="website" id="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<label class="consent" for="consent"><input type="checkbox" id="consent" name="consent"><span id="consentText">I agree to receive automated Closing Bell turn-reminder text messages from Charles Atkinson at the mobile number above: texts when it's my turn to roll, when trading opens, and when a game ends. Up to 20 messages per game. Message and data rates may apply. Reply HELP for help, STOP to opt out at any time. Consent is not required to play. See the Terms &amp; Conditions and Privacy Policy.</span></label>
+<p><small><a href="terms.html">Terms &amp; Conditions</a> · <a href="privacy.html">Privacy Policy</a></small></p>
+<button type="submit" id="submitBtn">Sign up for texts</button>
+<div id="formMsg" role="status" aria-live="polite"></div>
+</form>
+
+<h3>Option 2: Text a keyword</h3>
 <div class="cta">
 <p class="big">Text <b>JOIN</b> to <span class="num">(931) 465-3875</span></p>
 <p>to get Closing Bell turn reminders.</p>
 <p><small>Up to 20 messages per game. Message and data rates may apply. Reply HELP for help, STOP to opt out. Consent is not a condition of purchase; the game is free. See the <a href="terms.html">Terms &amp; Conditions</a> and <a href="privacy.html">Privacy Policy</a>.</small></p>
 </div>
+<p>What happens after you sign up either way:</p>
 <ol>
-<li>The game host invites you to a game and gives you the number above.</li>
-<li>You text <b>JOIN</b> (or START or YES) to that number from your own phone.</li>
+<li>The game host invites you to a game and shares this page with you.</li>
+<li>You enter your mobile number above and check the box, or you text <b>JOIN</b> to (931) 465-3875 from your own phone.</li>
 <li>You get one confirmation text. After that, you only get texts about games you're playing in.</li>
 <li>Reply <b>STOP</b> at any time and you'll get no more texts.</li>
 </ol>
@@ -71,5 +99,24 @@ nav a{margin-right:14px}
 </ul>
 <p class="muted">Last updated December 2026.</p>
 </main>
+<script>
+document.getElementById('signupForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const f = e.target, msg = document.getElementById('formMsg'), btn = document.getElementById('submitBtn');
+  const digits = f.phone.value.replace(/\D/g, '');
+  msg.className = ''; msg.textContent = '';
+  if (!(digits.length === 10 || (digits.length === 11 && digits[0] === '1'))) { msg.className = 'bad'; msg.textContent = 'Please enter a 10-digit US mobile number.'; f.phone.focus(); return; }
+  if (!f.consent.checked) { msg.className = 'bad'; msg.textContent = 'Please check the box to agree to receive texts.'; f.consent.focus(); return; }
+  btn.disabled = true; btn.textContent = 'Signing you up…';
+  try {
+    const r = await fetch('https://gktluxvvexeapcylsinv.supabase.co/functions/v1/sms-signup', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: 'sb_publishable__EfhYFMG6zRneNZ75Bqqxg_4vpfL-5l' },
+      body: JSON.stringify({ name: f.name.value, phone: f.phone.value, consent: true, consent_text: document.getElementById('consentText').textContent, website: f.website.value, page: location.href }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
+    f.reset(); msg.className = 'ok'; msg.textContent = "You're signed up! You'll get a confirmation text, then texts only about games you're playing in. Reply STOP at any time to opt out.";
+  } catch (err) { msg.className = 'bad'; msg.textContent = err.message; }
+  btn.disabled = false; btn.textContent = 'Sign up for texts';
+});
+</script>
 </body>
 </html>

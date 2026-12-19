@@ -381,7 +381,7 @@ function showHome() {
   <label>How many seats?</label>
   <div class="seg" id="np"></div>
   <div id="seatRows" style="margin-top:10px"></div>
-  <p class="note">Phone numbers are optional, and only you see them. Once turn texts are switched on, each person texts <b>JOIN</b> to <b>(931) 465-3875</b> one time to start getting them. Until then, you send each person their link yourself.</p>
+  <p class="note">Phone numbers are optional, and only you see them. Once turn texts are switched on, each person signs up once on the <a href="../sms.html#signup" style="color:var(--brass2)">text sign-up page</a> or texts <b>JOIN</b> to <b>(931) 465-3875</b>. Until then, you send each person their link yourself.</p>
   <div class="opts">
     <div><label for="mood">Market mood (weights only the Up / Down / Dividend die)</label><select id="mood">${Object.entries(E.MOODS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('')}</select></div>
     <div><label for="cash">Starting cash</label><select id="cash"><option value="2500">$2,500</option><option value="5000">$5,000</option><option value="10000">$10,000</option></select></div>
