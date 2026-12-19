@@ -1,5 +1,5 @@
 // Closing Bell "play" Edge Function: every move goes through here so dice are rolled on the server.
-// Actions: create, roll, trade, done, tick (computer turns, deadlines, queued texts).
+// Actions: create, roll, trade, liquidate, done, tick (computer turns, deadlines, queued texts).
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
@@ -73,10 +73,12 @@ async function afterCommit(g: any, state: any, events: any[], firstSeq: number) 
   const rows: any[] = [];
   events.forEach((ev, idx) => {
     if (ev.kind !== 'roll' && !(ev.kind === 'trades' && ev.payload.list?.length)) return;
+    const news = E.botNewsReactions(state, ev);
+    if (news.length) { news.forEach(r => rows.push({ game_id: g.id, event_seq: firstSeq + idx, player_id: players[r.seat].id, body: r.body, line_id: r.line_id })); return; }
     const r = E.botReaction(state, ev);
     if (r) rows.push({ game_id: g.id, event_seq: firstSeq + idx, player_id: players[r.seat].id, body: r.body, line_id: r.line_id });
   });
-  if (rows.length) await sb.from('reactions').insert(rows.slice(0, 3));
+  if (rows.length) await sb.from('reactions').insert(rows.slice(0, 12));
   // texts
   for (const ev of events) {
     if (ev.kind === 'turn') await notify(g, state, players[ev.payload.seat], 'turn');
@@ -147,7 +149,7 @@ async function create(b: any) {
   const setup = {
     mood: ['balanced', 'bull', 'volatile', 'dividends'].includes(s.mood) ? s.mood : 'balanced',
     cash: [2500, 5000, 10000].includes(+s.cash) ? +s.cash : 5000,
-    rounds: Math.min(5, Math.max(1, +s.rounds || 2)), days: Math.min(12, Math.max(2, +s.days || 6)),
+    rounds: [1, 2, 3, 5, 10, 15].includes(+s.rounds) ? +s.rounds : 2, days: Math.min(12, Math.max(2, +s.days || 6)),
     turnHours: Math.min(24, Math.max(0.25, +s.turnHours || 2)), tradeHours: Math.min(48, Math.max(0.5, +s.tradeHours || 8)),
     quietStart: s.quiet === false ? null : 22, quietEnd: s.quiet === false ? null : 8, allUS: s.quiet !== false,
     tz: typeof s.tz === 'string' && s.tz.length < 60 ? s.tz : 'America/Chicago',
@@ -207,6 +209,11 @@ Deno.serve(async req => {
       case 'trade': {
         const me = await loadByToken(b.token);
         const r = await mutate(me.game_id, s => ({ state: E.trade(s, me.seat, String(b.k), Math.trunc(+b.q)), events: [] }));
+        return json({ ok: true, version: r.version, me: r.state.players[me.seat] });
+      }
+      case 'liquidate': {
+        const me = await loadByToken(b.token);
+        const r = await mutate(me.game_id, s => ({ state: E.liquidate(s, me.seat), events: [] }));
         return json({ ok: true, version: r.version, me: r.state.players[me.seat] });
       }
       case 'done': {

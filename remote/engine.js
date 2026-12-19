@@ -114,6 +114,13 @@ export function trade(s0, i, k, q) {
   p.done = false;
   return s;
 }
+// Sell every share the player owns at today's prices (the Liquidate button).
+export function liquidate(s0, i) {
+  let s = s0;
+  C.forEach(c => { const q = s.players[i]?.h[c.k]; if (q > 0) s = trade(s, i, c.k, -q); });
+  if (s === s0) throw new Error('Not enough shares to sell');
+  return s;
+}
 function tradesEvent(s, i) {
   const p = s.players[i], list = p.pending.filter(x => x.q);
   let again = false;
@@ -195,6 +202,9 @@ function doRoll(s, events, now, rng, auto, taunt) {
       ev.type = 'crash'; s.price[k] = 100; s.players.forEach(pl => { if (pl.h[k]) pl.stats.lost++; pl.h[k] = 0; });
       msg = `${c.n} crashes to $0. All ${c.n} shares are lost, and it relists at $1.00.`;
     } else msg = `${c.n} ${a === 'up' ? 'rises' : 'falls'} ${m}¢ to ${px(to)}.`;
+    // who won or lost how much (shown on the breaking-news card)
+    if (ev.type === 'split' || ev.type === 'crash') ev.impact = before.players.map((pl, j) => ({ i: j, q: pl.h[k] || 0 })).filter(x => x.q > 0)
+      .map(x => ({ ...x, after: ev.type === 'split' ? x.q * 2 : 0, delta: ev.type === 'split' ? x.q * 2 * 100 - x.q * ev.from : -x.q * ev.from }));
   }
   const leaderAfter = standings(s)[0].i;
   ev.leaderNew = leaderAfter !== leaderBefore && s.session > 0;
@@ -295,6 +305,16 @@ export function botReaction(s, evRow, rng = Math.random) {
   const tags = evRow.kind === 'roll' ? tagsForRoll(pl, b) : tagsForTrades(pl);
   const o = suggest(tags, vars, 1, new Set(), rng)[0];
   return o ? { seat: b, body: o.text, line_id: o.id } : null;
+}
+
+// After a split or crash every computer player has something to say.
+export function botNewsReactions(s, evRow, rng = Math.random) {
+  const pl = evRow.payload; if (evRow.kind !== 'roll' || (pl.type !== 'split' && pl.type !== 'crash')) return [];
+  const vars = { name: s.players[pl.seat]?.name, stock: CM[pl.k].n };
+  return s.players.map((p, i) => i).filter(i => s.players[i].ai).map(b => {
+    const o = suggest(tagsForRoll(pl, b), vars, 1, new Set(), rng)[0];
+    return o ? { seat: b, body: o.text, line_id: o.id } : null;
+  }).filter(Boolean);
 }
 
 // ---------- end ----------

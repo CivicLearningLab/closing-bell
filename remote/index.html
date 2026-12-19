@@ -53,6 +53,7 @@ main{padding:18px 0 48px}
 .seatf{display:grid;grid-template-columns:minmax(0,1fr) 8.5em;gap:6px}.seatf label{grid-column:1/-1;margin:0}
 .opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:20px}
 label{display:block;font-size:14px;color:var(--mute);margin-bottom:5px;font-weight:600}
+.opts label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 label.chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);margin:0 0 16px;min-height:44px;cursor:pointer}
 label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:var(--brass);margin:0}
 .how{margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
@@ -184,7 +185,8 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 @media(max-width:420px){.desk .n span.t{display:none}}
 .cashline{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px;color:var(--mute)}
 .cashline b{font-family:"Big Shoulders Display",sans-serif;font-size:28px;color:var(--ink)}
-.acts{display:grid;grid-template-columns:auto 1fr;gap:10px;margin-top:14px}
+.acts{display:grid;grid-template-columns:auto auto 1fr;gap:10px;margin-top:14px}
+.acts .liq{background:#5a2018;border-color:#c5523f;color:#ffd9d0}
 .rank{list-style:none;padding:0;margin:12px 0 16px}
 .rank li{margin:10px 0}
 .rank .top{display:flex;justify-content:space-between;font-weight:700}
@@ -241,13 +243,27 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .log li .rx span b{color:var(--brass2)}
 .log li .tn{display:block;font-size:13px;color:var(--brass2);font-style:italic}
 .log li .rbtn{min-height:28px;font-size:13px;padding:0 10px;border-radius:14px;margin-top:4px;background:#2c1b10}
+.flash{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);z-index:7;width:min(92%,440px);border-radius:16px;padding:16px 18px;text-align:center;
+ background:linear-gradient(#2a1208,#140904);border:3px solid var(--c,#e8b84a);box-shadow:0 20px 60px rgba(0,0,0,.7);animation:flashIn .45s cubic-bezier(.2,1.4,.4,1)}
+.flash .k,.news .k{display:inline-block;font-size:12px;font-weight:800;letter-spacing:.14em;color:#24130a;background:var(--c,#e8b84a);border-radius:6px;padding:3px 8px}
+.flash h3{font-size:30px;margin:8px 0 6px;color:var(--c,#e8b84a)}
+.flash ul,.news ul{list-style:none;margin:0;padding:0;font-size:15px;line-height:1.5}
+.flash .g,.news .g{color:#8fe39f}.flash .l,.news .l{color:#ff9b8a}
+@keyframes flashIn{from{transform:translate(-50%,-50%) scale(.6);opacity:0}to{transform:translate(-50%,-50%) scale(1);opacity:1}}
+.news{border:2px solid var(--c,#e8b84a)}
+.news h3{font-size:22px;margin:8px 0 4px;color:var(--c,#e8b84a)}
+.news .rxs{margin:10px 0 0;padding:8px 10px;background:var(--deep);border-radius:10px;font-size:14px}
+.news .rxs p{margin:3px 0}
+.news .x{float:right;min-height:30px;padding:0 10px;font-size:13px}
+.news .ask{margin:12px 0 4px;font-weight:700}
+.news form{display:flex;gap:6px;margin-top:8px}
 .picker{background:var(--deep);border:1px solid var(--line);border-radius:12px;padding:10px;margin-top:6px}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .picker form{display:flex;gap:6px;margin-top:8px}
 .picker input{min-height:36px}
 .picker form button{min-height:36px}
-.emojis{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin:6px 0}
-.emojis button{min-height:36px;min-width:40px;padding:0 6px;font-size:20px;border-radius:10px;background:#2c1b10;line-height:1}
+.emojis{display:flex;flex-wrap:nowrap;gap:3px;justify-content:center;margin:6px 0}
+.emojis button{flex:1 1 0;max-width:46px;min-height:38px;min-width:0;padding:0;font-size:19px;border-radius:10px;background:#2c1b10;line-height:1}
 .emojis button.on{background:var(--ivory);border-color:var(--brass2)}
 .mine li{margin:4px 0}.mine small{color:var(--mute)}.mine button{min-height:30px;font-size:13px;padding:0 10px;margin-left:6px}
 .chatbtn{position:fixed;right:16px;bottom:16px;z-index:40;box-shadow:0 6px 18px rgba(0,0,0,.5);background:var(--brass);color:#24130a;font-weight:700;border-color:var(--brass2)}
@@ -283,8 +299,10 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
    <div class="board" id="board"></div>
    <div class="banner" id="banner" aria-live="polite"></div>
    <div class="bubbles" id="bubbles" aria-live="polite"></div>
+   <div class="flash" id="flash" hidden></div>
   </div>
   <div class="side">
+   <div class="panel news" id="newsArea" hidden></div>
    <div class="panel" id="rollArea">
     <h2 id="rollTitle">Market day</h2>
     <div class="tray"><div class="dice" id="dice"></div></div>
@@ -306,7 +324,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 import * as E from './engine.js';
 import { suggest, tagsForRoll, tagsForTrades, tauntOptions } from './reactions.js';
 
-const EMOJI = ['😂','🔥','💸','🤑','📈','📉','😱','😭','👏','🙌','👀','😎','🙃','🤞','🎲','🐂','🐻','💀','🫡','❤️'];
+const EMOJI = ['😭','🔥','🤑','💸','👀','📈','📉','😱','👏'];
 const SUPA = 'https://gktluxvvexeapcylsinv.supabase.co';
 const KEY = 'sb_publishable__EfhYFMG6zRneNZ75Bqqxg_4vpfL-5l';
 const BASE = location.origin + location.pathname;
@@ -383,13 +401,14 @@ function showHome() {
   <div id="seatRows" style="margin-top:10px"></div>
   <p class="note">Phone numbers are optional, and only you see them. Once turn texts are switched on, each person signs up once on the <a href="../sms.html#signup" style="color:var(--brass2)">text sign-up page</a> or texts <b>JOIN</b> to <b>(931) 465-3875</b>. Until then, you send each person their link yourself.</p>
   <div class="opts">
-    <div><label for="mood">Market mood (weights only the Up / Down / Dividend die)</label><select id="mood">${Object.entries(E.MOODS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('')}</select></div>
+    <div><label for="mood">Market mood</label><select id="mood">${Object.entries(E.MOODS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('')}</select></div>
     <div><label for="cash">Starting cash</label><select id="cash"><option value="2500">$2,500</option><option value="5000">$5,000</option><option value="10000">$10,000</option></select></div>
-    <div><label for="rounds">Rounds of rolling per market day</label><select id="rounds"><option value="1">1 round</option><option value="2">2 rounds</option><option value="3">3 rounds</option></select></div>
-    <div><label for="days">Market days in the game</label><select id="days"><option value="3">3 days (quick)</option><option value="4">4 days</option><option value="6">6 days</option><option value="8">8 days</option><option value="10">10 days (long)</option></select></div>
-    <div><label for="turnHours">Time to roll before the turn is skipped</label><select id="turnHours"><option value="0.5">30 minutes</option><option value="1">1 hour</option><option value="2">2 hours</option><option value="4">4 hours</option></select></div>
+    <div><label for="rounds">Rounds per market day</label><select id="rounds">${[1,2,3,5,10,15].map(n => `<option value="${n}">${n} round${n > 1 ? 's' : ''}</option>`).join('')}</select></div>
+    <div><label for="days">Market days</label><select id="days"><option value="3">3 days (quick)</option><option value="4">4 days</option><option value="6">6 days</option><option value="8">8 days</option><option value="10">10 days (long)</option></select></div>
+    <div><label for="turnHours">Time to roll</label><select id="turnHours"><option value="0.5">30 minutes</option><option value="1">1 hour</option><option value="2">2 hours</option><option value="4">4 hours</option></select></div>
     <div><label for="tradeHours">Time to trade</label><select id="tradeHours"><option value="2">2 hours</option><option value="4">4 hours</option><option value="8">8 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></div>
   </div>
+  <p class="note">Market mood only weights the Up / Down / Dividend die; the commodity and amount dice stay fair. A player who doesn't roll in time is skipped with no penalty.</p>
   <label class="chk" for="quiet"><input type="checkbox" id="quiet"> Quiet hours: no texts, and timers pause, whenever it's 10 PM to 8 AM in any US time zone (play window about 11 AM to 10 PM Eastern, 8 AM to 7 PM Pacific)</label>
   <div id="homeErr"></div>
   <button class="big" id="createBtn">Create the game and get links</button>`;
@@ -598,6 +617,46 @@ async function crashFx(k) {
   await W(500);
 }
 
+/* ---------- breaking news: splits and crashes ---------- */
+const newsGone = new Set(store.get('cb_newsx', []));
+let newsSeq = null, newsOpts = [];
+function newsLines(p) {
+  const c = CM[p.k], who = i => esc(S.players[i]?.name);
+  const head = p.type === 'split' ? `${c.n} splits at $2.00!` : `${c.n} crashes to $0!`;
+  const imp = p.impact || [];
+  const rows = imp.length ? imp.map(x => p.type === 'split'
+      ? `<li class="g">${who(x.i)}: ${sh(x.q)} → ${sh(x.after)} shares (+${money(x.delta)})</li>`
+      : `<li class="l">${who(x.i)} loses ${sh(x.q)} shares (−${money(-x.delta)})</li>`).join('')
+    : `<li>Nobody owned ${c.n}. ${p.type === 'split' ? 'A split for no one!' : 'No harm done.'}</li>`;
+  return { head, rows, color: p.type === 'split' ? '#f2c230' : '#e2553f' };
+}
+async function newsFx(ev) {
+  if (fast) return;
+  const p = ev.payload, n = newsLines(p), f = $('flash');
+  f.style.setProperty('--c', n.color);
+  f.innerHTML = `<span class="k">BREAKING NEWS</span><h3>${n.head}</h3><ul>${n.rows}</ul><p class="sub" style="margin:8px 0 0">Rolled by ${esc(S.players[p.seat]?.name)}</p>`;
+  f.hidden = false;
+  for (let t = 0; t < 4200 && !fast; t += 100) await sleep(100);
+  f.hidden = true;
+}
+function renderNews() {
+  const box = $('newsArea');
+  const recent = EVENTS.slice(-80).filter(e => e.kind === 'roll' && (e.payload.type === 'split' || e.payload.type === 'crash') && !newsGone.has(e.seq));
+  const e = recent[recent.length - 1];
+  if (!e) { box.hidden = true; return; }
+  const p = e.payload, n = newsLines(p), rx = REACT.filter(r => r.event_seq === e.seq), mine = rx.some(r => r.player_id === ME.id);
+  if (newsSeq !== e.seq) { newsSeq = e.seq; newsOpts = optionsFor(e.seq).slice(0, 4); }
+  box.style.setProperty('--c', n.color);
+  box.hidden = false;
+  box.innerHTML = `<button class="x" data-newsx="${e.seq}" aria-label="Close this news">Close</button><span class="k">BREAKING NEWS</span>
+   <h3>${n.head}</h3><p class="sub" style="margin:0 0 6px">Rolled by ${esc(S.players[p.seat]?.name)}</p><ul>${n.rows}</ul>
+   ${rx.length ? `<div class="rxs">${rx.map(r => `<p><b>${esc(nameOf(r.player_id))}:</b> ${esc(r.body)}</p>`).join('')}</div>` : ''}
+   ${!mine && G.status === 'active' ? `<p class="ask">Everyone gets a say. What's yours?</p>
+   <div class="chips">${newsOpts.map((o, i) => `<button data-npick="${i}" data-nseq="${e.seq}">${esc(o.text)}</button>`).join('')}</div>
+   <div class="emojis">${EMOJI.map(x => `<button data-nemo="${x}" data-nseq="${e.seq}" aria-label="React with ${x}">${x}</button>`).join('')}</div>
+   <form data-own="${e.seq}"><input maxlength="140" placeholder="Or type your own" aria-label="Your reaction"><button>Send</button></form>` : ''}`;
+}
+
 /* ---------- playing back one event on the board ---------- */
 async function animateEvent(ev) {
   const p = ev.payload, name = S.players[p.seat]?.name;
@@ -619,8 +678,8 @@ async function animateEvent(ev) {
       banner(`${c.n} ${p.a === 'up' ? '▲ up' : '▼ down'} ${p.m}¢`, p.a);
       await hopPeg(p.k, p.from, p.to);
       V.last = { [p.k]: p.a === 'up' ? p.m : -p.m };
-      if (p.type === 'split') { banner(`${c.n} splits! Shares double`); await splitFx(p.k); V.price[p.k] = 100; V.players.forEach(x => x.h[p.k] *= 2); }
-      else if (p.type === 'crash') { banner(`${c.n} crashes!`, 'crash'); await crashFx(p.k); V.price[p.k] = 100; V.players.forEach(x => x.h[p.k] = 0); }
+      if (p.type === 'split') { banner(`${c.n} splits! Shares double`); await splitFx(p.k); V.price[p.k] = 100; V.players.forEach(x => x.h[p.k] *= 2); renderSeats(); await newsFx(ev); }
+      else if (p.type === 'crash') { banner(`${c.n} crashes!`, 'crash'); await crashFx(p.k); V.price[p.k] = 100; V.players.forEach(x => x.h[p.k] = 0); renderSeats(); await newsFx(ev); }
       else { V.price[p.k] = p.to; await W(250); }
     }
     $('res').textContent = `${name}: ${p.msg}`; $('res').className = 'res ' + (p.type === 'split' ? 'split' : p.type === 'crash' ? 'crash' : p.type === 'div' ? 'div' : '');
@@ -711,7 +770,7 @@ function render() {
   if (S.phase === 'roll') renderRoll();
   if (S.phase === 'trade') renderTrade();
   if (S.phase === 'end') renderEnd();
-  renderLog(); renderChat();
+  renderNews(); renderLog(); renderChat();
 }
 function vars(extra = {}) { return { ...E.tauntVars(S, ME.seat), ...extra }; }
 function renderRoll() {
@@ -722,7 +781,7 @@ function renderRoll() {
   if (mine) {
     if (!tauntOpts.length) tauntOpts = tauntOptions(vars(), 4, seen);
     $('rollCtl').innerHTML = `<div class="taunts"><span class="lbl">Say something as you roll (optional)</span>${tauntOpts.map((t, i) => `<button data-taunt="${i}" class="${taunt === t ? 'on' : ''}">${esc(t.text)}</button>`).join('')}<button data-act="moreTaunts" aria-label="Show different lines">↻ More</button></div>
-      <div class="emojis">${EMOJI.slice(0, 12).map(x => `<button data-temo="${x}" class="${tauntEmoji === x ? 'on' : ''}" aria-label="Add ${x}">${x}</button>`).join('')}</div>
+      <div class="emojis">${EMOJI.map(x => `<button data-temo="${x}" class="${tauntEmoji === x ? 'on' : ''}" aria-label="Add ${x}">${x}</button>`).join('')}</div>
       <button class="big" id="rollBtn" ${busy ? 'disabled' : ''}>${busy ? 'Dice are rolling…' : `${esc(p.name)}, roll the dice`}</button>`;
     $('rollSub').textContent = S.deadline ? `Roll by ${when(S.deadline)}, or your turn is skipped (no penalty).` : '';
   } else {
@@ -744,6 +803,7 @@ function renderTrade() {
     <td><button class="buy" data-buy="${c.k}" ${!open || busy || me.cash < cost ? 'disabled' : ''} aria-label="Buy ${lot} ${c.n}">Buy<small>${money(cost)}</small></button></td></tr>` }).join('')}</tbody></table>
    <div class="cashline"><span>Your cash</span><b>${money(me.cash)}</b></div>
    <div class="acts"><button data-act="undo" ${undoStack.length && !busy && open ? '' : 'disabled'}>Undo</button>
+   <button class="liq" data-act="liquidate" ${!open || busy || !C.some(c => me.h[c.k] > 0) ? 'disabled' : ''} title="Sell every share you own at today's prices">Liquidate</button>
    <button class="big" data-act="done" ${busy || !open ? 'disabled' : ''}>${me.done ? '✓ Done · waiting on others' : 'Done trading'}</button></div>
    ${me.done ? '<p class="sub">You can still change your trades until trading closes. Just tap Done again after.</p>' : ''}`;
 }
@@ -811,6 +871,15 @@ async function doTrade(k, q, isUndo) {
     busy = false; await sync(false);
   } catch (e) { busy = false; toast(e.message); await sync(false).catch(() => {}); }
 }
+async function doLiquidate() {
+  if (busy) return; busy = true; render();
+  const held = C.map(c => ({ k: c.k, q: -S.players[ME.seat].h[c.k] })).filter(x => x.q < 0);
+  try {
+    await play('liquidate', { token: TOKEN });
+    undoStack.push(...held);
+    busy = false; toast('Sold everything. You have a clean slate.'); await sync(false);
+  } catch (e) { busy = false; toast(e.message); await sync(false).catch(() => {}); }
+}
 async function doDone() {
   if (busy) return; busy = true; render();
   try { await play('done', { token: TOKEN }); undoStack = []; busy = false; await sync(true); }
@@ -828,6 +897,10 @@ document.addEventListener('click', e => {
   else if (t.dataset.sell) doTrade(t.dataset.sell, -lot);
   else if (t.dataset.act === 'undo') { const u = undoStack.pop(); if (u) doTrade(u.k, -u.q, true); }
   else if (t.dataset.act === 'done') doDone();
+  else if (t.dataset.act === 'liquidate') doLiquidate();
+  else if (t.dataset.newsx) { newsGone.add(+t.dataset.newsx); store.set('cb_newsx', [...newsGone].slice(-50)); renderNews(); }
+  else if (t.dataset.nemo) sendReaction(+t.dataset.nseq, t.dataset.nemo);
+  else if (t.dataset.npick != null) { const o = newsOpts[+t.dataset.npick]; if (o) sendReaction(+t.dataset.nseq, o.text, o.id); }
   else if (t.dataset.react) { openPicker = +t.dataset.react; pickerOpts = optionsFor(openPicker); renderLog(); }
   else if (t.dataset.act === 'morePick') { pickerOpts = optionsFor(openPicker); renderLog(); }
   else if (t.dataset.emo) sendReaction(openPicker, t.dataset.emo);
