@@ -968,11 +968,15 @@ async function sync(animate = true) {
   if (MSGS.length > prevMsgs && $('chat').hidden) $('chatBtn').textContent = `Table talk (${MSGS.length - prevMsgs} new)`;
   return fresh;
 }
-let pollTimer = null, quietSince = Date.now();
+let pollTimer = null, quietSince = Date.now(), lastInput = Date.now();
+// "Live" = this page is on screen and the person touched it in the last 5 minutes. The server skips turn texts for live players.
+const isLive = () => document.visibilityState === 'visible' && Date.now() - lastInput < 5 * 60e3;
+['pointerdown', 'keydown', 'touchstart', 'wheel', 'scroll'].forEach(ev => addEventListener(ev, () => { lastInput = Date.now(); }, { passive: true }));
 async function poll() {
   clearTimeout(pollTimer);
-  const idle = Date.now() - quietSince > 10 * 60e3;
+  const idle = Date.now() - quietSince > 10 * 60e3 && !isLive();
   pollTimer = setTimeout(async () => {
+    if (isLive() && TOKEN) rpc('i_am_here', { p_token: TOKEN }).catch(() => {});
     if (document.visibilityState === 'visible' && !busy && !replaying) {
       try {
         const v = await rpc('game_version', { p_token: TOKEN });

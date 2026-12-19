@@ -117,6 +117,8 @@ async function notify(g: any, state: any, p: any, kind: string) {
   const body = await messageFor(kind, state, p);
   const base = { game_id: g.id, player_id: p.id, kind, body };
   if (!p.phone) return void await sb.from('notifications').insert({ ...base, status: 'no_phone' });
+  // they're on the game page right now: no text needed (saves money)
+  if (kind !== 'invite' && p.live_at && Date.now() - new Date(p.live_at).getTime() < 40e3) return void await sb.from('notifications').insert({ ...base, status: 'skipped_live' });
   const { count } = await sb.from('notifications').select('id', { count: 'exact', head: true }).eq('player_id', p.id).in('status', ['sent', 'queued']);
   if ((count || 0) >= 20) return void await sb.from('notifications').insert({ ...base, status: 'capped' });
   const now = Date.now();
