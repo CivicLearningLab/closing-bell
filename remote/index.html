@@ -171,7 +171,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .tabs button small{display:block;color:var(--mute);font-size:13px}
 .tabs button.on{background:var(--brass);color:#24130a;border-color:var(--brass2)}
 .tabs button.on small{color:#4a2a10}
-.lots{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:14px;color:var(--mute)}
+.lots{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:14px;color:var(--mute)}
 .lots button{min-width:62px;padding:0 10px}
 .lots button.on{background:var(--ivory);color:#24130a}
 .desk{width:100%;border-collapse:collapse;font-size:15px}
@@ -834,7 +834,16 @@ function renderRoll() {
     $('rollSub').textContent = G.status !== 'active' ? '' : S.deadline ? `Their turn is skipped at ${when(S.deadline)} if they haven't rolled. You can close this page. Come back anytime and the game will catch you up.` : '';
   }
 }
+// Drop to the biggest lot the player can still afford (e.g. $500 left of cheap stock → 500), so Buy buttons stay usable.
+function autoLot() {
+  const me = S?.players[ME?.seat]; if (!me || S.phase !== 'trade') return;
+  const cheapest = Math.min(...C.map(c => S.price[c.k]));
+  if (me.cash >= lot * cheapest) return;
+  lot = [5000, 2000, 1000, 500].find(l => me.cash >= l * cheapest) || 500;
+}
+let tradeKey = null;
 function renderTrade() {
+  if (tradeKey !== S.session) { tradeKey = S.session; autoLot(); }
   const me = S.players[ME.seat], open = G.status === 'active', others = S.players.filter(p => !p.ai);
   $('tradeArea').innerHTML = `
    <h2>${S.session === 0 ? 'Opening bell' : 'Market closed'}</h2>
@@ -842,7 +851,7 @@ function renderTrade() {
    <div class="donelist">${others.map(p => `<span class="${p.done ? 'y' : ''}">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`).join('')}</div>
    ${S.setup.shorts ? `<div class="seg mode" role="group" aria-label="Desk mode"><button data-mode="own" class="${deskMode === 'own' ? 'on' : ''}">Own</button><button data-mode="short" class="${deskMode === 'short' ? 'on' : ''}">Short</button></div>
    ${deskMode === 'short' ? `<p class="sub" style="margin:4px 0 8px">Shorting bets a stock will fall. You put up the cost as collateral; you gain if it falls and lose (up to that collateral) if it rises. You pay its dividends, a split forces you out at $2.00, and a crash pays you double. <a href="#" data-act="shorthelp2" style="color:var(--brass2)">More</a></p><p class="note" id="shortHelp2" hidden>${SHORT_HELP}</p>` : ''}` : ''}
-   <div class="lots">Lot size ${[500,1000,2000,5000].map(l => `<button data-lot="${l}" class="${l === lot ? 'on' : ''}">${sh(l)}</button>`).join('')}</div>
+   <div class="lots" role="group" aria-label="How many shares per tap">${[500,1000,2000,5000].map(l => `<button data-lot="${l}" class="${l === lot ? 'on' : ''}">${sh(l)}</button>`).join('')}</div>
    ${deskMode === 'short' && S.setup.shorts ? `<table class="desk"><tbody>${C.map(c => { const pr = S.price[c.k], cost = lot * pr, n = me.sh?.[c.k] || 0, worth = n ? Math.max(0, 2 * me.se[c.k] - n * pr) : 0; return `<tr>
     <td><span class="n">${chip(c)}<span class="t">${c.n}</span></span></td>
     <td class="num">${px(pr)}</td><td class="num">${n ? `${sh(n)}<small style="display:block;color:var(--mute)">worth ${money(worth)}</small>` : '0'}</td>
@@ -979,7 +988,7 @@ async function doTrade(k, q, isUndo, isShort) {
   try {
     await play(isShort ? 'short' : 'trade', { token: TOKEN, k, q });
     if (!isUndo) undoStack.push({ k, q, short: !!isShort });
-    busy = false; await sync(false);
+    busy = false; await sync(false); autoLot(); render();
   } catch (e) { busy = false; toast(e.message); await sync(false).catch(() => {}); }
 }
 async function doLiquidate() {

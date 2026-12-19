@@ -207,7 +207,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .tabs button small{display:block;color:var(--mute);font-size:13px}
 .tabs button.on{background:var(--brass);color:#24130a;border-color:var(--brass2)}
 .tabs button.on small{color:#4a2a10}
-.lots{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:14px;color:var(--mute)}
+.lots{display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:wrap;margin-bottom:10px;font-size:14px;color:var(--mute)}
 .lots button{min-width:62px;padding:0 10px}
 .lots button.on{background:var(--ivory);color:#24130a}
 .desk{width:100%;border-collapse:collapse;font-size:15px}
@@ -485,9 +485,10 @@ function endDay(){
  setTimeout(()=>banner('Closing bell · trade now'),400);
  openTrading();
 }
+function autoLot(p){const m=Math.min(...C.map(c=>S.price[c.k]));if(p.cash<S.lot*m)S.lot=[5000,2000,1000,500].find(l=>p.cash>=l*m)||500}
 function trade(k,buy){
  const p=S.players[S.tp],pr=S.price[k];
- if(buy){const cost=S.lot*pr;if(p.cash<cost)return;p.cash-=cost;p.h[k]+=S.lot;S.undo.push({p:S.tp,k,q:S.lot,v:cost})}
+ if(buy){const cost=S.lot*pr;if(p.cash<cost)return;p.cash-=cost;p.h[k]+=S.lot;S.undo.push({p:S.tp,k,q:S.lot,v:cost});autoLot(p)}
  else{if(p.h[k]<S.lot)return;const v=S.lot*pr;p.cash+=v;p.h[k]-=S.lot;S.undo.push({p:S.tp,k,q:-S.lot,v:-v})}
  render();
 }
@@ -536,7 +537,7 @@ function renderTrade(){
  <h2>${S.session===0?'Opening bell':'Market closed'}</h2>
  <p style="margin:0;color:var(--mute)">${S.session===0?'Every peg is at $1.00. Each trader takes the screen and buys a starting portfolio.':'Buy from and sell to the bank at the closing prices. Pass the screen around.'}</p>
  <div class="tabs">${S.players.map((q,i)=>`<button data-act="tab" data-i="${i}" class="${i===S.tp?'on':''}">${esc(q.name)}<small>${money(q.cash)}</small></button>`).join('')}</div>
- <div class="lots">Lot size ${[500,1000,2000,5000].map(l=>`<button data-act="lot" data-l="${l}" class="${l===S.lot?'on':''}">${sh(l)}</button>`).join('')}</div>
+ <div class="lots" role="group" aria-label="Shares per tap">${[500,1000,2000,5000].map(l=>`<button data-act="lot" data-l="${l}" class="${l===S.lot?'on':''}">${sh(l)}</button>`).join('')}</div>
  <table class="desk"><tbody>${C.map(c=>{const pr=S.price[c.k],cost=S.lot*pr;return `<tr>
   <td><span class="n">${chip(c)}<span class="t">${c.n}</span></span></td>
   <td class="num">${px(pr)}</td>
