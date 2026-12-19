@@ -294,6 +294,32 @@ async function tick() {
   return { games: games?.length || 0, moved, texts: q?.length || 0 };
 }
 
+// One-time admin send: ask opted-in people with no name for their first name (their reply is saved by sms-inbound).
+// Needs a single-use code placed in app_settings 'admin_once'; the code is deleted when used.
+async function askNames(b: any) {
+  const code = await setting('admin_once', null);
+  if (!code || typeof b.code !== 'string' || b.code !== code) throw new UserError('Not allowed');
+  await sb.from('app_settings').delete().eq('key', 'admin_once');
+  const sid = Deno.env.get('TWILIO_ACCOUNT_SID'), tok = Deno.env.get('TWILIO_AUTH_TOKEN');
+  if (!(await setting('sms_enabled', false)) || !sid || !tok) throw new UserError('Texting is off');
+  const from = String(await setting('sms_from', '+19314653875'));
+  const body = "Closing Bell: Thanks for signing up! What's your first name? Just reply with it so other players know who you are in games. Reply STOP to opt out.";
+  const { data: rows } = await sb.from('sms_optins').select('phone, display_name').eq('opted_in', true);
+  const out: string[] = [];
+  for (const r of rows || []) {
+    if (r.display_name) continue;
+    const { data: f } = await sb.from('sms_signups').select('name').eq('phone', r.phone).not('name', 'is', null).limit(1);
+    if (f?.length && f[0].name) continue;
+    await sb.from('sms_optins').update({ awaiting_name: true }).eq('phone', r.phone);
+    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+      method: 'POST', headers: { Authorization: 'Basic ' + btoa(`${sid}:${tok}`), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ To: r.phone, From: from, Body: body }),
+    });
+    out.push(`···${r.phone.slice(-4)} ${res.ok ? 'sent' : 'failed ' + res.status}`);
+  }
+  return { ok: true, results: out };
+}
+
 Deno.serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
   try {
@@ -335,6 +361,7 @@ Deno.serve(async req => {
         return json({ ok: true, version: r.version });
       }
       case 'tick': return json(await tick());
+      case 'ask_names': return json(await askNames(b));
       default: return json({ error: 'Unknown action' }, 400);
     }
   } catch (e) {
