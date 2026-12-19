@@ -2,7 +2,8 @@
 // Actions: create, roll, trade, done, tick (computer turns, deadlines, queued texts).
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import * as E from './engine.js';
+// The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
+import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/91d349ecc56a58147dbb6853e4ff85e0f354638a/remote/engine.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = {
