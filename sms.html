@@ -113,7 +113,7 @@ document.getElementById('signupForm').addEventListener('submit', async e => {
       body: JSON.stringify({ name: f.name.value, phone: f.phone.value, consent: true, consent_text: document.getElementById('consentText').textContent, website: f.website.value, page: location.href }) });
     const j = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(j.error || 'Something went wrong. Please try again.');
-    f.reset(); msg.className = 'ok'; msg.textContent = "You're signed up! You'll get a confirmation text, then texts only about games you're playing in. Reply STOP at any time to opt out.";
+    f.reset(); msg.className = 'ok'; msg.innerHTML = "<b>Received. You're signed up!</b> We saved your number and your consent. A confirmation text follows once text reminders are active, and after that you'll only get texts about games you're playing in. Reply STOP at any time to opt out."; msg.scrollIntoView({ block: 'nearest' });
   } catch (err) { msg.className = 'bad'; msg.textContent = err.message; }
   btn.disabled = false; btn.textContent = 'Sign up for texts';
 });
