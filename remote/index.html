@@ -36,6 +36,8 @@ header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;let
 .hdr{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .homelink{display:inline-grid;place-items:center;border:1px solid var(--line);background:#3a2415;color:var(--ink);text-decoration:none}
 .homelink[hidden]{display:none}
+#gameTitle{display:block;font-size:.5em;color:var(--mute);font-weight:600;letter-spacing:.02em}
+#gameTitle:empty{display:none}
 .sndbtn{min-height:34px;padding:0 12px;font-size:14px;border-radius:17px;margin-left:10px}
 
 #status b{color:var(--ink)}
@@ -332,7 +334,7 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>Closing Bell</h1><div class="hdr"><div id="status">Remote play</div><a class="sndbtn homelink" id="homeLink" href="./" hidden>🏠 New game</a><span id="sndWrap"></span></div></div></header>
+<header><div class="wrap"><h1>Closing Bell <small id="gameTitle"></small></h1><div class="hdr"><div id="status">Remote play</div><a class="sndbtn homelink" id="homeLink" href="./" hidden>🏠 New game</a><span id="sndWrap"></span></div></div></header>
 <div class="tape" aria-hidden="true"><div id="tape"></div></div>
 <div class="replaybar" id="replaybar" hidden><div class="wrap"><span id="replayText"><b>Catching you up</b></span><button id="skipBtn">Skip replay</button></div></div>
 
@@ -485,6 +487,8 @@ function showHome() {
   <h2>Remote play</h2>
   <p class="lead">Play one game with family anywhere, each on their own phone, whenever it suits them. Everyone gets a private link. When you open it, you watch the rolls you missed play out on the board, then take your turn.</p>
   <div id="mine"></div>
+  <label for="gameName">Game name</label>
+  <input id="gameName" maxlength="40" placeholder="For example: Friday Night Market" autocomplete="off" style="margin-bottom:14px">
   <label>How many seats?</label>
   <div class="seg" id="np"></div>
   <div id="people"></div>
@@ -595,6 +599,7 @@ $('home').addEventListener('input', e => {
   else if (t.id === 'invite') setup.invite = t.checked;
   else if (t.id === 'family') { setup.family = t.value; famBox(); }
   else if (t.id === 'famName') setup.famName = t.value;
+  else if (t.id === 'gameName') setup.gameName = t.value;
 });
 // Remember the people you play with (names and numbers stay on this device only).
 function rememberPeople(list) {
@@ -619,15 +624,16 @@ async function createGame(btn) {
   btn.disabled = true; btn.textContent = 'Creating…'; $('homeErr').innerHTML = '';
   try {
     const names = seats.map((s, i) => s.name.trim() || (s.ai ? ['Ada','Bix','Cleo','Dash','Ezra','Finn'][i] : `Player ${i + 1}`));
+    const gameTitle = (setup.gameName || '').trim().slice(0, 40) || `${names[0]}'s game`;
     const r = await play('create', {
-      name: `${names[0]}'s game`, family_host: setup.family || null, family_name: setup.family ? null : (setup.famName || '').trim() || null,
+      name: gameTitle, family_host: setup.family || null, family_name: setup.family ? null : (setup.famName || '').trim() || null,
       setup: { shorts: setup.shorts, mood: setup.mood, cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
       invite: setup.invite,
       host_key: PEOPLE ? store.get('cb_hostkey', null) : null,
       players: seats.map((s, i) => PEOPLE && !s.ai ? { pid: s.pid, name: (s.name || '').trim() || null, ai: false } : { name: names[i], ai: s.ai, phone: s.ai ? null : s.phone.trim() || null })
     });
     const famName = setup.family ? (store.get('cb_games', []).find(g => g.host === setup.family)?.fam || null) : ((setup.famName || '').trim() || null);
-    const mine = store.get('cb_games', []); mine.push({ host: r.host_token, name: `${names[0]}'s game`, at: Date.now(), me: r.players[0].token, fam: famName }); store.set('cb_games', mine);
+    const mine = store.get('cb_games', []); mine.push({ host: r.host_token, name: gameTitle, at: Date.now(), me: r.players[0].token, fam: famName }); store.set('cb_games', mine);
     rememberPeople(seats.map((s, i) => ({ name: names[i], phone: s.phone.trim(), ai: s.ai })));
     history.replaceState(null, '', `?h=${r.host_token}`);
     $('home').hidden = true; showLinks(r.host_token);
@@ -996,7 +1002,7 @@ function renderLobby() {
   $('status').innerHTML = '<b>Waiting for everyone to join</b>';
   const dl = new Date(G.invite_deadline || S.inviteDeadline).getTime();
   box.innerHTML = r === 'pending'
-    ? `<h2>${esc(host)} invited you</h2><p class="lead">Join this Closing Bell game? It starts when everyone answers, or at ${when(dl)}.</p>${list}
+    ? `<h2>${esc(host)} invited you</h2><p class="lead">Join ${esc(G.name || 'this Closing Bell game')}? It starts when everyone answers, or at ${when(dl)}.</p>${list}
        <div class="acts" style="grid-template-columns:1fr 1fr"><button data-rsvp="no">No thanks</button><button class="big" data-rsvp="yes">I'm in</button></div>`
     : `<h2>Waiting for everyone</h2><p class="lead">${ME.is_host ? "You're the host." : "You're in!"} The game starts when everyone answers, or at ${when(dl)} with whoever has joined.${ME.is_host ? ' You can also start it now from your host page.' : ''}</p>${list}`;
   return true;
@@ -1007,6 +1013,7 @@ async function doRsvp(answer, btn) {
 }
 function render() {
   if (!S) return;
+  if (G?.name && $('gameTitle').textContent !== G.name) { $('gameTitle').textContent = G.name; document.title = `${G.name} · Closing Bell`; }
   drawBoard(); renderSeats();
   if (renderLobby()) { renderLog(); renderChat(); $('famPanel').hidden = true; return; }
   const st = S.setup, me = S.players[ME.seat];
