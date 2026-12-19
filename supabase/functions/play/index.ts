@@ -265,14 +265,16 @@ async function rematch(b: any) {
   if (!ng) {
     const olds = await loadPlayers(g.id), st = g.settings || {};
     try {
-      const r = await create({ name: g.name, setup: { ...st, quiet: st.quietStart != null }, players: olds.map((p: any) => ({ name: p.name, ai: p.is_bot, phone: p.phone })) },
+      const r = await create({ name: g.name, invite: true, setup: { ...st, quiet: st.quietStart != null }, players: olds.map((p: any) => ({ name: p.name, ai: p.is_bot, phone: p.phone })) },
         { family_id: g.family_id || g.id, rematch_of: g.id, hostSeat: me.seat });
       hostToken = r.host_token;
       await sb.from('games').update({ state: { ...g.state, rematch: { code: r.code } }, version: g.version + 1 }).eq('id', g.id);
     } catch (e) { if (!(e instanceof Error && e.message === 'REMATCH_EXISTS')) throw e; }
     ng = await find();
   }
-  const { data: mine } = await sb.from('players').select('token').eq('game_id', ng.id).eq('seat', me.seat).single();
+  const { data: mine } = await sb.from('players').select('token, rsvp').eq('game_id', ng.id).eq('seat', me.seat).single();
+  // tapping Rematch counts as saying yes to the rematch invite
+  if (mine.rsvp === 'pending') await rsvp({ token: mine.token, answer: 'yes', live: true }).catch(() => {});
   return { code: ng.code, token: mine.token, host_token: hostToken };
 }
 
