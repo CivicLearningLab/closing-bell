@@ -1,5 +1,5 @@
 // Closing Bell "play" Edge Function: every move goes through here so dice are rolled on the server.
-// Actions: create, roll, trade, liquidate, done, tick (computer turns, deadlines, queued texts).
+// Actions: create, roll, trade, short, liquidate, done, rematch, tick (computer turns, deadlines, queued texts).
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
@@ -61,7 +61,10 @@ async function mutate(gameId: string, fn: (s: any, now: number) => { state: any,
       p_current_seat: state.phase === 'roll' ? state.turn : null, p_status: status,
     });
     if (error) throw error;
-    if (data.ok) { await afterCommit(g, state, events, data.first_seq); return { state, version: data.version }; }
+    if (data.ok) {
+      if (status === 'finished') await sb.from('games').update({ finished_at: new Date().toISOString() }).eq('id', gameId);
+      await afterCommit(g, state, events, data.first_seq); return { state, version: data.version };
+    }
   }
   throw new UserError('The game was busy. Please try again.');
 }
@@ -141,7 +144,7 @@ async function sendRow(row: any, phone: string) {
 }
 
 // ---------- actions ----------
-async function create(b: any) {
+async function create(b: any, extra: any = {}) {
   const list = Array.isArray(b.players) ? b.players.slice(0, 6) : [];
   if (list.length < 2) throw new UserError('A game needs 2 to 6 players');
   if (!list.some((p: any) => !p.ai)) throw new UserError('At least one human player is needed');
@@ -153,16 +156,24 @@ async function create(b: any) {
     turnHours: Math.min(24, Math.max(0.25, +s.turnHours || 2)), tradeHours: Math.min(48, Math.max(0.5, +s.tradeHours || 8)),
     quietStart: s.quiet === false ? null : 22, quietEnd: s.quiet === false ? null : 8, allUS: s.quiet !== false,
     tz: typeof s.tz === 'string' && s.tz.length < 60 ? s.tz : 'America/Chicago',
+    shorts: !!s.shorts,
   };
+  // family leaderboard: join the family of an earlier game (by its host link) or start a new family
+  let family = extra.family_id || null;
+  if (!family && typeof b.family_host === 'string' && /^[0-9a-f-]{36}$/i.test(b.family_host)) {
+    const { data: fg } = await sb.from('games').select('id,family_id').eq('host_token', b.family_host).maybeSingle();
+    if (fg) family = fg.family_id || fg.id;
+  }
   const players = list.map((p: any, i: number) => ({ name: String(p.name || '').trim().slice(0, 16) || `Player ${i + 1}`, ai: !!p.ai, phone: p.ai ? null : normPhone(p.phone) }));
   const now = Date.now();
   const { state, events } = E.createGame(setup, players, now);
   let g: any = null;
   for (let i = 0; i < 5 && !g; i++) {
-    const { data, error } = await sb.from('games').insert({ code: code6(), name: String(b.name || 'Closing Bell').slice(0, 60), settings: setup, state, version: 0, status: 'active' }).select().single();
-    if (!error) g = data; else if (!String(error.message).includes('duplicate')) throw error;
+    const id = crypto.randomUUID();
+    const { data, error } = await sb.from('games').insert({ id, code: code6(), name: String(b.name || 'Closing Bell').slice(0, 60), settings: setup, state, version: 0, status: 'active', family_id: family || id, rematch_of: extra.rematch_of || null }).select().single();
+    if (!error) g = data; else if (String(error.message).includes('games_rematch_uniq')) throw new Error('REMATCH_EXISTS'); else if (!String(error.message).includes('duplicate')) throw error;
   }
-  const hostSeat = players.findIndex((p: any) => !p.ai);
+  const hostSeat = extra.hostSeat != null && !players[extra.hostSeat]?.ai ? extra.hostSeat : players.findIndex((p: any) => !p.ai);
   const { data: rows, error: pe } = await sb.from('players').insert(players.map((p: any, i: number) => ({
     game_id: g.id, seat: i, name: p.name, is_bot: p.ai, is_host: i === hostSeat, phone: p.phone,
   }))).select('seat,name,is_bot,token,phone');
@@ -173,6 +184,28 @@ async function create(b: any) {
     code: g.code, host_token: g.host_token,
     players: rows!.sort((a: any, b: any) => a.seat - b.seat).map((r: any) => ({ seat: r.seat, name: r.name, ai: r.is_bot, token: r.is_bot ? null : r.token, has_phone: !!r.phone })),
   };
+}
+
+// Rematch: same players (and phones), same settings, same family. Everyone who taps it lands in the same new game.
+async function rematch(b: any) {
+  const me = await loadByToken(b.token);
+  const g = await loadGame(me.game_id);
+  if (g.status === 'active') throw new UserError('This game is still going');
+  let hostToken = null;
+  const find = async () => (await sb.from('games').select('id,code').eq('rematch_of', g.id).maybeSingle()).data;
+  let ng = await find();
+  if (!ng) {
+    const olds = await loadPlayers(g.id), st = g.settings || {};
+    try {
+      const r = await create({ name: g.name, setup: { ...st, quiet: st.quietStart != null }, players: olds.map((p: any) => ({ name: p.name, ai: p.is_bot, phone: p.phone })) },
+        { family_id: g.family_id || g.id, rematch_of: g.id, hostSeat: me.seat });
+      hostToken = r.host_token;
+      await sb.from('games').update({ state: { ...g.state, rematch: { code: r.code } }, version: g.version + 1 }).eq('id', g.id);
+    } catch (e) { if (!(e instanceof Error && e.message === 'REMATCH_EXISTS')) throw e; }
+    ng = await find();
+  }
+  const { data: mine } = await sb.from('players').select('token').eq('game_id', ng.id).eq('seat', me.seat).single();
+  return { code: ng.code, token: mine.token, host_token: hostToken };
 }
 
 async function tick() {
@@ -211,6 +244,12 @@ Deno.serve(async req => {
         const r = await mutate(me.game_id, s => ({ state: E.trade(s, me.seat, String(b.k), Math.trunc(+b.q)), events: [] }));
         return json({ ok: true, version: r.version, me: r.state.players[me.seat] });
       }
+      case 'short': {
+        const me = await loadByToken(b.token);
+        const r = await mutate(me.game_id, s => ({ state: E.short(s, me.seat, String(b.k), Math.trunc(+b.q)), events: [] }));
+        return json({ ok: true, version: r.version });
+      }
+      case 'rematch': return json(await rematch(b));
       case 'liquidate': {
         const me = await loadByToken(b.token);
         const r = await mutate(me.game_id, s => ({ state: E.liquidate(s, me.seat), events: [] }));
@@ -225,7 +264,7 @@ Deno.serve(async req => {
       default: return json({ error: 'Unknown action' }, 400);
     }
   } catch (e) {
-    if (e instanceof UserError || (e instanceof Error && /turn|Trading|rolling|cash|shares|seat|Bad trade/.test(e.message))) return json({ error: e.message }, 400);
+    if (e instanceof UserError || (e instanceof Error && /turn|Trading|rolling|cash|shares|seat|Bad trade|Short|short/.test(e.message))) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: 'Something went wrong on the server.' }, 500);
   }

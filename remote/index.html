@@ -81,6 +81,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .certs{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px;min-height:22px}
 .cert{font-size:12px;font-weight:700;color:#24130a;background:var(--c);border-radius:4px;padding:1px 6px;box-shadow:2px 2px 0 rgba(0,0,0,.35),4px 4px 0 rgba(255,255,255,.08)}
 .cert.dark{color:var(--ivory)}
+.cert.short{background:#3a1410;color:#ff9b8a;border:1px dashed #e2553f}
 .certs .none{font-size:13px;color:var(--mute)}
 .pop{position:absolute;right:10px;top:6px;font-family:"Big Shoulders Display",sans-serif;font-weight:800;font-size:22px;color:var(--up);pointer-events:none;opacity:0}
 .pop.go{animation:pop 1.6s ease-out}
@@ -186,6 +187,8 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .cashline{display:flex;justify-content:space-between;align-items:baseline;margin-top:12px;color:var(--mute)}
 .cashline b{font-family:"Big Shoulders Display",sans-serif;font-size:28px;color:var(--ink)}
 .acts{display:grid;grid-template-columns:auto auto 1fr;gap:10px;margin-top:14px}
+.mode{margin:8px 0 4px}.mode button{flex:1}
+.desk .shortb{background:linear-gradient(#ffb7aa,#d65a48);color:#24130a}
 .acts .liq{background:#5a2018;border-color:#c5523f;color:#ffd9d0}
 .rank{list-style:none;padding:0;margin:12px 0 16px}
 .rank li{margin:10px 0}
@@ -275,6 +278,10 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .chat li b{color:var(--brass2)}
 .chat li small{color:var(--mute);margin-left:4px}
 .chat form{display:flex;gap:6px}
+.season{display:grid;grid-template-columns:48px 1fr;gap:10px;align-items:center;background:var(--deep);border:1px solid var(--brass2);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+.season .trophy{font-size:34px;text-align:center}.season span,.season small{display:block}.season small{color:var(--mute);font-size:12px;margin-top:3px}
+.fam{width:100%;border-collapse:collapse;font-size:14px}.fam th{text-align:left;color:var(--mute);font-weight:600;font-size:12px;padding:4px}.fam td{padding:6px 4px;border-top:1px solid rgba(217,173,82,.2);vertical-align:top}
+.fam td small{display:block;color:var(--mute);font-size:12px;font-weight:400}.fam .num{text-align:right;white-space:nowrap}
 .badges{list-style:none;padding:0;margin:0 0 14px;display:grid;gap:10px}
 .badges li{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center;background:var(--deep);border-radius:14px;padding:10px 12px;border:1px solid var(--line)}
 .badges li.me{border-color:var(--brass2)}
@@ -323,6 +330,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
    <div class="panel" id="endArea" hidden></div>
   </div>
   <div class="panel log"><h2>Market log</h2><ol id="log"></ol></div>
+  <div class="panel log" id="famPanel"></div>
  </div>
 </section>
 </div></main>
@@ -334,6 +342,7 @@ import * as E from './engine.js';
 import { suggest, tagsForRoll, tagsForTrades, tauntOptions } from './reactions.js';
 
 const EMOJI = ['😭','🔥','🤑','💸','👀','📈','📉','😱','👏'];
+const SHORT_HELP = `<b>Short selling</b> is a bet that a stock will fall. To short 500 Oil at $1.20, you put up $600 of your cash as collateral. If Oil falls, you gain what it fell: cover at $0.90 and you get back $750. If it rises, you lose what it rose, and the most you can lose is the $600 you put up. <b>The risks:</b> while you're short, you pay any dividend that stock pays. If it hits $2.00 and splits, your short is forced closed at $2.00 (usually a big loss). If it crashes to $0, your short is forced closed at $0 and you collect double your collateral. Use the Own / Short switch on the trading desk to short and cover.`;
 const SUPA = 'https://gktluxvvexeapcylsinv.supabase.co';
 const KEY = 'sb_publishable__EfhYFMG6zRneNZ75Bqqxg_4vpfL-5l';
 const BASE = location.origin + location.pathname;
@@ -396,7 +405,7 @@ function when(ms) {
 const setup = { np: 3, seats: [
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: 'Ada', ai: true, phone: '' },
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }],
-  cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, mood: 'balanced' };
+  cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, mood: 'balanced', shorts: false, family: null };
 
 function showHome() {
   $('home').hidden = false;
@@ -418,6 +427,9 @@ function showHome() {
     <div><label for="tradeHours">Time to trade</label><select id="tradeHours"><option value="2">2 hours</option><option value="4">4 hours</option><option value="8">8 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></div>
   </div>
   <p class="note">Market mood only weights the Up / Down / Dividend die; the commodity and amount dice stay fair. A player who doesn't roll in time is skipped with no penalty.</p>
+  <label class="chk" for="shorts"><input type="checkbox" id="shorts"> Allow short selling (betting a stock will fall). Off by default. <a href="#shorthelp" data-act="shorthelp" style="color:var(--brass2)">How it works</a></label>
+  <div id="shortHelp" class="note" hidden>${SHORT_HELP}</div>
+  <div id="famBox"></div>
   <label class="chk" for="quiet"><input type="checkbox" id="quiet"> Quiet hours: no texts, and timers pause, whenever it's 10 PM to 8 AM in any US time zone (play window about 11 AM to 10 PM Eastern, 8 AM to 7 PM Pacific)</label>
   <div id="homeErr"></div>
   <button class="big" id="createBtn">Create the game and get links</button>`;
@@ -443,11 +455,15 @@ function renderSetup() {
     <input class="ph" data-f="phone" data-i="${i}" type="tel" inputmode="tel" value="${esc(s.phone)}" placeholder="Mobile (optional)" ${s.ai ? 'hidden' : ''} autocomplete="off" aria-label="Seat ${i + 1} mobile number">
   </div>`).join('');
   ['cash','rounds','days','turnHours','tradeHours','mood'].forEach(k => $(k).value = setup[k]);
-  $('quiet').checked = setup.quiet;
+  $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts;
+  const prev = store.get('cb_games', []).slice().reverse();
+  if (setup.family === null) setup.family = prev[0]?.host || '';
+  $('famBox').innerHTML = prev.length ? `<div class="opts" style="grid-template-columns:1fr"><div><label for="family">Family leaderboard</label><select id="family"><option value="">Start a new family leaderboard</option>${prev.slice(0, 8).map(g => `<option value="${esc(g.host)}" ${g.host === setup.family ? 'selected' : ''}>Add to the same family as ${esc(g.name)} (${new Date(g.at).toLocaleDateString()})</option>`).join('')}</select></div></div>` : '';
 }
 $('home').addEventListener('click', async e => {
   const n = e.target.closest('[data-n]'); if (n) { setup.np = +n.dataset.n; renderSetup(); return; }
   if (e.target.id === 'createBtn') createGame(e.target);
+  if (e.target.dataset.act === 'shorthelp') { e.preventDefault(); $('shortHelp').hidden = !$('shortHelp').hidden; }
   const f = e.target.closest('[data-forget]'); if (f) { store.set('cb_games', store.get('cb_games', []).filter(g => g.host !== f.dataset.forget)); renderMine(); }
 });
 $('home').addEventListener('input', e => {
@@ -458,6 +474,8 @@ $('home').addEventListener('input', e => {
   else if (t.id === 'mood') setup.mood = t.value;
   else if (['cash','rounds','days','turnHours','tradeHours'].includes(t.id)) setup[t.id] = +t.value;
   else if (t.id === 'quiet') setup.quiet = t.checked;
+  else if (t.id === 'shorts') setup.shorts = t.checked;
+  else if (t.id === 'family') setup.family = t.value;
 });
 async function createGame(btn) {
   const seats = setup.seats.slice(0, setup.np);
@@ -467,8 +485,8 @@ async function createGame(btn) {
   try {
     const names = seats.map((s, i) => s.name.trim() || (s.ai ? ['Ada','Bix','Cleo','Dash','Ezra','Finn'][i] : `Player ${i + 1}`));
     const r = await play('create', {
-      name: `${names[0]}'s game`,
-      setup: { mood: setup.mood, cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      name: `${names[0]}'s game`, family_host: setup.family || null,
+      setup: { shorts: setup.shorts, mood: setup.mood, cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
       players: seats.map((s, i) => ({ name: names[i], ai: s.ai, phone: s.ai ? null : s.phone.trim() || null }))
     });
     const mine = store.get('cb_games', []); mine.push({ host: r.host_token, name: `${names[0]}'s game`, at: Date.now(), me: r.players[0].token }); store.set('cb_games', mine);
@@ -513,7 +531,7 @@ $('links').addEventListener('click', async e => {
 let TOKEN = null, G = null, ME = null, S = null, EVENTS = [], REACT = [], MSGS = [], PLAYERS = [];
 let V = null;            // what the board currently shows (changes during replay)
 let tauntEmoji = null;
-let busy = false, replaying = false, lastSeq = 0, version = -1, lot = 500, undoStack = [], taunt = null, tauntOpts = [], openPicker = null;
+let busy = false, replaying = false, lastSeq = 0, version = -1, lot = 500, deskMode = 'own', FAM = null, undoStack = [], taunt = null, tauntOpts = [], openPicker = null;
 
 function buildBoard() {
   const holes = Array.from({ length: 41 }, (_, i) => `<i class="hole ${i === 40 ? 'top' : i === 0 ? 'bot' : i % 5 === 0 ? 'maj' : ''}" style="top:${pos(i * 5)}%"></i>`).join('');
@@ -549,22 +567,24 @@ function drawBoard(animating) {
   const t = C.map(c => { const d = V.last?.[c.k] || 0; return `<span>${c.n} ${px(V.price[c.k] ?? 100)} <b class="${d > 0 ? 'u' : d < 0 ? 'd' : ''}">${d > 0 ? '▲' + d : d < 0 ? '▼' + (-d) : '•'}</b></span>` }).join('');
   $('tape').innerHTML = t + t + t + t;
 }
-function nwV(p) { return p.cash + C.reduce((a, c) => a + p.h[c.k] * (V.price[c.k] ?? 100), 0); }
+function nwV(p) { return p.cash + C.reduce((a, c) => a + p.h[c.k] * (V.price[c.k] ?? 100) + (p.sh?.[c.k] ? Math.max(0, 2 * p.se[c.k] - p.sh[c.k] * (V.price[c.k] ?? 100)) : 0), 0); }
 function renderSeats() {
   const box = $('seats'), now = !replaying && S.phase === 'roll' ? S.turn : -1;
   if (box.children.length !== S.players.length) box.innerHTML = S.players.map((_, i) => `<div class="seat" id="seat-${i}"><div class="sn"><span id="sname-${i}"></span><em id="stag-${i}"></em></div><div class="cash" id="cash-${i}"></div><div class="nwl" id="snw-${i}"></div><div class="certs" id="certs-${i}"></div><div class="pop" id="pop-${i}"></div></div>`).join('');
   S.players.forEach((p, i) => {
     const vp = V.players[i];
     $('seat-' + i).classList.toggle('now', i === now);
-    $('sname-' + i).innerHTML = esc(p.name) + (p.ai ? ' 🖥' : '') + (i === ME.seat ? '<span class="you">you</span>' : '');
+    $('sname-' + i).innerHTML = esc(p.name) + (p.ai ? ' 🖥' : '') + (FAM?.champ && FAM.champ.toLowerCase() === p.name.toLowerCase() ? ' <span title="This month\'s family champion">🏆</span>' : '') + (i === ME.seat ? '<span class="you">you</span>' : '');
     $('stag-' + i).textContent = replaying ? '' : S.phase === 'roll' && i === S.turn ? 'Rolling' : S.phase === 'trade' && !p.ai ? (p.done ? 'Done' : 'Trading') : '';
     $('cash-' + i).textContent = money(vp.cash);
     $('snw-' + i).textContent = 'Net worth ' + money(nwV(vp));
     const held = C.filter(c => vp.h[c.k] > 0);
-    $('certs-' + i).innerHTML = held.length ? held.map(c => `<span class="cert ${c.dark ? 'dark' : ''}" style="--c:${c.c}" title="${c.n}">${c.n} ${sh(vp.h[c.k])}</span>`).join('') : '<span class="none">No shares yet</span>';
+    const shorted = C.filter(c => vp.sh?.[c.k] > 0);
+    $('certs-' + i).innerHTML = held.length || shorted.length ? held.map(c => `<span class="cert ${c.dark ? 'dark' : ''}" style="--c:${c.c}" title="${c.n}">${c.n} ${sh(vp.h[c.k])}</span>`).join('')
+      + shorted.map(c => `<span class="cert short" title="Short ${c.n}">Short ${c.n} ${sh(vp.sh[c.k])}</span>`).join('') : '<span class="none">No shares yet</span>';
   });
 }
-function liveView() { V = { price: { ...S.price }, last: { ...S.last }, players: S.players.map(p => ({ cash: p.cash, h: { ...p.h } })) }; }
+function liveView() { V = { price: { ...S.price }, last: { ...S.last }, players: S.players.map(p => ({ cash: p.cash, h: { ...p.h }, sh: { ...(p.sh || {}) }, se: { ...(p.se || {}) } })) }; }
 
 /* ---------- effects ---------- */
 async function hopPeg(k, from, to) {
@@ -637,7 +657,8 @@ function newsLines(p) {
       ? `<li class="g">${who(x.i)}: ${sh(x.q)} → ${sh(x.after)} shares (+${money(x.delta)})</li>`
       : `<li class="l">${who(x.i)} loses ${sh(x.q)} shares (−${money(-x.delta)})</li>`).join('')
     : `<li>Nobody owned ${c.n}. ${p.type === 'split' ? 'A split for no one!' : 'No harm done.'}</li>`;
-  return { head, rows, color: p.type === 'split' ? '#f2c230' : '#e2553f' };
+  const shortRows = (p.shortImpact || []).map(x => `<li class="${x.delta >= 0 ? 'g' : 'l'}">${who(x.i)}'s short on ${sh(x.q)} is forced closed at ${p.type === 'split' ? '$2.00' : '$0'}: ${x.delta >= 0 ? '+' : '−'}${money(Math.abs(x.delta))}</li>`).join('');
+  return { head, rows: rows + shortRows, color: p.type === 'split' ? '#f2c230' : '#e2553f' };
 }
 async function newsFx(ev) {
   if (fast) return;
@@ -670,7 +691,7 @@ function renderNews() {
 async function animateEvent(ev) {
   const p = ev.payload, name = S.players[p.seat]?.name;
   if (ev.kind === 'roll') {
-    if (p.snap) V = { price: { ...p.snap.price }, last: {}, players: p.snap.players.map(x => ({ cash: x.cash, h: { ...x.h } })) };
+    if (p.snap) V = { price: { ...p.snap.price }, last: {}, players: p.snap.players.map(x => ({ cash: x.cash, h: { ...x.h }, sh: { ...(x.sh || {}) }, se: { ...(x.se || {}) } })) };
     drawBoard(); renderSeats();
     $('rollArea').hidden = false; $('tradeArea').hidden = true; $('endArea').hidden = true;
     $('rollTitle').textContent = `${name} rolls`; $('rollCtl').innerHTML = ''; $('rollSub').textContent = p.auto ? 'Auto-roll: the turn timer ran out' : '';
@@ -681,14 +702,14 @@ async function animateEvent(ev) {
     if (!fast) p.faces.forEach((f, d) => settleCube(d, f));
     const c = CM[p.k];
     $('res').textContent = `${name} rolled ${c.n} · ${ACT[p.a]} · ${p.m}¢`;
-    if (p.type === 'div') { banner(p.holders.length ? `${c.n} pays ${p.m}¢ a share!` : `${c.n} pays ${p.m}¢ · nobody holds it`, 'div'); p.holders.forEach(h => V.players[h.i].cash += h.v); await dividendFx(p.k, p.holders); }
+    if (p.type === 'div') { banner(p.holders.length ? `${c.n} pays ${p.m}¢ a share!` : `${c.n} pays ${p.m}¢ · nobody holds it`, 'div'); p.holders.forEach(h => V.players[h.i].cash += h.v); (p.shortPay || []).forEach(x => { V.players[x.i].cash = Math.max(0, V.players[x.i].cash - x.v); pop(x.i, 'Pays −' + money(x.v), 'bad'); }); await dividendFx(p.k, p.holders); }
     else if (p.type === 'nodiv') { banner(`${c.n} is below par · no dividend`, 'dim'); if (!fast) { restart($('col-' + p.k), 'dud'); await W(1300); $('col-' + p.k).classList.remove('dud'); } }
     else {
       banner(`${c.n} ${p.a === 'up' ? '▲ up' : '▼ down'} ${p.m}¢`, p.a);
       await hopPeg(p.k, p.from, p.to);
       V.last = { [p.k]: p.a === 'up' ? p.m : -p.m };
-      if (p.type === 'split') { banner(`${c.n} splits! Shares double`); await splitFx(p.k); V.price[p.k] = 100; V.players.forEach(x => x.h[p.k] *= 2); renderSeats(); await newsFx(ev); }
-      else if (p.type === 'crash') { banner(`${c.n} crashes!`, 'crash'); await crashFx(p.k); V.price[p.k] = 100; V.players.forEach(x => x.h[p.k] = 0); renderSeats(); await newsFx(ev); }
+      if (p.type === 'split') { banner(`${c.n} splits! Shares double`); await splitFx(p.k); V.price[p.k] = 100; V.players.forEach(x => x.h[p.k] *= 2); closeShortsV(p); renderSeats(); await newsFx(ev); }
+      else if (p.type === 'crash') { banner(`${c.n} crashes!`, 'crash'); await crashFx(p.k); V.price[p.k] = 100; V.players.forEach(x => x.h[p.k] = 0); closeShortsV(p); renderSeats(); await newsFx(ev); }
       else { V.price[p.k] = p.to; await W(250); }
     }
     $('res').textContent = `${name}: ${p.msg}`; $('res').className = 'res ' + (p.type === 'split' ? 'split' : p.type === 'crash' ? 'crash' : p.type === 'div' ? 'div' : '');
@@ -696,17 +717,31 @@ async function animateEvent(ev) {
     REACT.filter(r => r.event_seq === ev.seq).forEach((r, j) => setTimeout(() => bubble(`<i>${esc(nameOf(r.player_id))}:</i> ${esc(r.body)}`), j * 500));
     await W(REACT.some(r => r.event_seq === ev.seq) ? 1400 : 500);
   } else if (ev.kind === 'trades') {
-    const vp = V.players[p.seat]; if (vp) p.list.forEach(x => { vp.cash -= x.q * x.p; vp.h[x.k] += x.q; });
+    const vp = V.players[p.seat]; if (vp) p.list.forEach(x => { vp.cash += x.dc ?? -x.q * x.p; if (x.short) { vp.sh[x.k] = (vp.sh[x.k] || 0) + x.q; vp.se[x.k] = Math.max(0, (vp.se[x.k] || 0) + (x.q > 0 ? x.q * x.p : -(x.dc - x.q * x.p) / 2)); } else vp.h[x.k] += x.q; });
     renderSeats();
   } else if (ev.kind === 'announce' || ev.kind === 'skip') { banner(ev.kind === 'skip' ? `${name}: turn skipped` : p.text, ev.kind === 'skip' ? 'dim' : ''); await W(1300); }
+  else if (ev.kind === 'recap') { await recapFx(ev); }
   else if (ev.kind === 'day_open') { banner(`Market day ${p.session}`); await W(1000); }
   else if (ev.kind === 'trading_open' && p.session > 0) { banner('Closing bell · trade now'); await W(1000); }
   else if (ev.kind === 'game_end') { banner('Final bell'); await W(1200); }
 }
+function closeShortsV(p) { (p.shortImpact || []).forEach(x => { const vp = V.players[x.i]; vp.cash += x.pay; vp.sh[p.k] = 0; vp.se[p.k] = 0; }); }
+function recapHtml(p) {
+  const sign = d => (d >= 0 ? '+' : '−') + money(Math.abs(d));
+  return `<span class="k">MARKET CLOSE · DAY ${p.session}</span><h3>Day ${p.session} recap</h3>
+   <ul>${p.rows.map(r => `<li class="${r.d > 0 ? 'g' : r.d < 0 ? 'l' : ''}">${esc(S.players[r.i]?.name)}: ${sign(r.d)} <small style="color:var(--mute)">(now ${money(r.v)})</small></li>`).join('')}</ul>
+   ${p.moves?.length ? `<p class="sub" style="margin:8px 0 0">Biggest movers: ${p.moves.map(m => `${CM[m.k].n} ${m.d > 0 ? '▲' : '▼'}${Math.abs(m.d)}¢`).join(' · ')}</p>` : ''}`;
+}
+async function recapFx(ev) {
+  if (fast) return;
+  const f = $('flash'); f.style.setProperty('--c', '#62afe8'); f.innerHTML = recapHtml(ev.payload); f.hidden = false;
+  for (let t = 0; t < 4000 && !fast; t += 100) await sleep(100);
+  f.hidden = true;
+}
 const nameOf = pid => PLAYERS.find(p => p.id === pid)?.name || '?';
 
 async function replay(list, intro) {
-  const show = list.filter(e => ['roll', 'skip', 'trades', 'announce', 'day_open', 'trading_open', 'game_end'].includes(e.kind));
+  const show = list.filter(e => ['roll', 'skip', 'trades', 'announce', 'recap', 'day_open', 'trading_open', 'game_end'].includes(e.kind));
   if (!show.some(e => e.kind === 'roll')) return;
   replaying = true; fast = false;
   $('replaybar').hidden = !intro; $('replayText').innerHTML = `<b>Catching you up:</b> ${show.filter(e => e.kind === 'roll').length} roll${show.filter(e => e.kind === 'roll').length === 1 ? '' : 's'} since you were here`;
@@ -726,6 +761,7 @@ async function loadPlayer(token) {
   try { d = await rpc('get_game', { p_token: token, p_since_seq: 0 }); }
   catch (e) { $('home').hidden = false; $('home').innerHTML = `<h2>Link not found</h2><p class="lead">This player link doesn't match a game. Check that you opened the whole link from your invitation.</p>`; return; }
   buildBoard(); $('game').hidden = false; $('chatBtn').hidden = false;
+  setTimeout(() => loadFamily(), 0);
   absorb(d, true);
   liveView();
   const unseen = EVENTS.filter(e => e.seq > (ME.last_seen_seq || 0) && e.player_id !== ME.id);
@@ -804,15 +840,22 @@ function renderTrade() {
    <h2>${S.session === 0 ? 'Opening bell' : 'Market closed'}</h2>
    <p style="margin:0;color:var(--mute)">${S.session === 0 ? 'Every peg is at $1.00. Buy your starting portfolio.' : 'Buy from and sell to the bank at the closing prices.'} Trading closes ${when(S.deadline)} or when everyone is done.</p>
    <div class="donelist">${others.map(p => `<span class="${p.done ? 'y' : ''}">${p.done ? '✓ ' : ''}${esc(p.name)}</span>`).join('')}</div>
+   ${S.setup.shorts ? `<div class="seg mode" role="group" aria-label="Desk mode"><button data-mode="own" class="${deskMode === 'own' ? 'on' : ''}">Own</button><button data-mode="short" class="${deskMode === 'short' ? 'on' : ''}">Short</button></div>
+   ${deskMode === 'short' ? `<p class="sub" style="margin:4px 0 8px">Shorting bets a stock will fall. You put up the cost as collateral; you gain if it falls and lose (up to that collateral) if it rises. You pay its dividends, a split forces you out at $2.00, and a crash pays you double. <a href="#" data-act="shorthelp2" style="color:var(--brass2)">More</a></p><p class="note" id="shortHelp2" hidden>${SHORT_HELP}</p>` : ''}` : ''}
    <div class="lots">Lot size ${[500,1000,2000,5000].map(l => `<button data-lot="${l}" class="${l === lot ? 'on' : ''}">${sh(l)}</button>`).join('')}</div>
-   <table class="desk"><tbody>${C.map(c => { const pr = S.price[c.k], cost = lot * pr; return `<tr>
+   ${deskMode === 'short' && S.setup.shorts ? `<table class="desk"><tbody>${C.map(c => { const pr = S.price[c.k], cost = lot * pr, n = me.sh?.[c.k] || 0, worth = n ? Math.max(0, 2 * me.se[c.k] - n * pr) : 0; return `<tr>
+    <td><span class="n">${chip(c)}<span class="t">${c.n}</span></span></td>
+    <td class="num">${px(pr)}</td><td class="num">${n ? `${sh(n)}<small style="display:block;color:var(--mute)">worth ${money(worth)}</small>` : '0'}</td>
+    <td><button data-cover="${c.k}" ${!open || busy || n < lot ? 'disabled' : ''} aria-label="Cover ${lot} ${c.n}">Cover<small>${n >= lot ? '+' + money(Math.max(0, Math.round(2 * me.se[c.k] * lot / n) - lot * pr)) : ''}</small></button></td>
+    <td><button class="buy shortb" data-short="${c.k}" ${!open || busy || me.cash < cost ? 'disabled' : ''} aria-label="Short ${lot} ${c.n}">Short<small>${money(cost)}</small></button></td></tr>` }).join('')}</tbody></table>`
+   : `<table class="desk"><tbody>${C.map(c => { const pr = S.price[c.k], cost = lot * pr; return `<tr>
     <td><span class="n">${chip(c)}<span class="t">${c.n}</span></span></td>
     <td class="num">${px(pr)}</td><td class="num">${sh(me.h[c.k])}</td>
     <td><button data-sell="${c.k}" ${!open || busy || me.h[c.k] < lot ? 'disabled' : ''} aria-label="Sell ${lot} ${c.n}">Sell<small>+${money(cost)}</small></button></td>
-    <td><button class="buy" data-buy="${c.k}" ${!open || busy || me.cash < cost ? 'disabled' : ''} aria-label="Buy ${lot} ${c.n}">Buy<small>${money(cost)}</small></button></td></tr>` }).join('')}</tbody></table>
+    <td><button class="buy" data-buy="${c.k}" ${!open || busy || me.cash < cost ? 'disabled' : ''} aria-label="Buy ${lot} ${c.n}">Buy<small>${money(cost)}</small></button></td></tr>` }).join('')}</tbody></table>`}
    <div class="cashline"><span>Your cash</span><b>${money(me.cash)}</b></div>
    <div class="acts"><button data-act="undo" ${undoStack.length && !busy && open ? '' : 'disabled'}>Undo</button>
-   <button class="liq" data-act="liquidate" ${!open || busy || !C.some(c => me.h[c.k] > 0) ? 'disabled' : ''} title="Sell every share you own at today's prices">Liquidate</button>
+   <button class="liq" data-act="liquidate" ${!open || busy || !C.some(c => me.h[c.k] > 0 || me.sh?.[c.k] > 0) ? 'disabled' : ''} title="Sell every share you own${S.setup.shorts ? ' and cover every short' : ''} at today's prices">Liquidate</button>
    <button class="big" data-act="done" ${busy || !open ? 'disabled' : ''}>${me.done ? '✓ Done · waiting on others' : 'Done trading'}</button></div>
    ${me.done ? '<p class="sub">You can still change your trades until trading closes. Just tap Done again after.</p>' : ''}`;
 }
@@ -822,11 +865,70 @@ function renderEnd() {
    <p style="margin:0;color:var(--mute)">Net worth is cash plus every share at its final price.</p>
    <ol class="rank">${r.map(x => `<li><div class="top"><span>${esc(S.players[x.i].name)}${x.i === ME.seat ? '<span class="you">you</span>' : ''}</span><span>${money(x.v)}</span></div><div class="bar"><i style="width:${x.v / max * 100}%"></i></div></li>`).join('')}</ol>
    ${S.titles?.length ? `<h3 style="color:var(--brass2);font-size:22px;margin-bottom:6px">Badges</h3><ul class="badges">${S.titles.map(t => `<li class="${t.seat === ME.seat ? 'me' : ''} ${t.key === 'winner' ? 'win' : ''}"><span class="medal" aria-hidden="true">${t.icon || '🏅'}</span><span><b>${esc(t.title)}</b><span class="who">${esc(S.players[t.seat].name)}${t.seat === ME.seat ? ' (you)' : ''}</span>${t.why ? `<small>${esc(t.why)}</small>` : ''}</span></li>`).join('')}</ul>` : ''}
-   <a class="big" style="display:grid;place-items:center;text-decoration:none" href="./">Start a new remote game</a>`;
+   <button class="big" data-act="rematch">${S.rematch ? 'Join the rematch' : 'Rematch: same players, same settings'}</button>
+   <p class="sub" style="text-align:center">${S.rematch ? 'A rematch has started. Tap to get your seat.' : 'Everyone who taps Rematch lands in the same new game.'}</p>
+   <div id="famEnd"></div>
+   <a class="btnlink" style="display:block;text-align:center;margin-top:10px" href="./">Or set up a new remote game</a>`;
+  if (!famEndLoaded) { famEndLoaded = true; loadFamily(true); } else renderFamily('famEnd');
+}
+let famEndLoaded = false;
+async function doRematch(btn) {
+  btn.disabled = true; btn.textContent = 'Setting up the rematch…';
+  try {
+    const r = await play('rematch', { token: TOKEN });
+    if (r.host_token) { const mine = store.get('cb_games', []); mine.push({ host: r.host_token, name: `${S.players[ME.seat].name}'s rematch`, at: Date.now(), me: r.token }); store.set('cb_games', mine); }
+    location.href = `${BASE}?p=${r.token}`;
+  } catch (e) { toast(e.message); btn.disabled = false; btn.textContent = 'Rematch'; }
+}
+
+/* ---------- family leaderboard and monthly seasons ---------- */
+const monthKey = d => `${d.getFullYear()}-${d.getMonth()}`;
+const monthName = d => d.toLocaleDateString([], { month: 'long', year: 'numeric' });
+function buildFamily(games) {
+  const P = {}, key = n => n.trim().toLowerCase();
+  const get = (n, ai) => P[key(n)] ||= { name: n, ai, games: 0, wins: 0, streak: 0, best: 0, bestDay: 0, top: 0, badges: {}, open: true };
+  games.forEach(g => {   // newest first
+    if (!g.final?.length) return;
+    const win = g.final[0].i;
+    g.final.forEach(f => {
+      const pl = g.players[f.i]; if (!pl) return; const r = get(pl.name, pl.ai);
+      r.games++; r.top = Math.max(r.top, f.v); r.bestDay = Math.max(r.bestDay, +pl.bestDay || 0);
+      if (f.i === win) { r.wins++; if (r.open) r.streak++; } else r.open = false;
+    });
+    (g.titles || []).forEach(t => { const pl = g.players[t.seat]; if (!pl) return; const r = get(pl.name, pl.ai), b = `${t.icon || '🏅'} ${t.title}`; r.badges[b] = (r.badges[b] || 0) + 1; });
+  });
+  // best win streak (oldest to newest)
+  Object.values(P).forEach(r => { let run = 0; [...games].reverse().forEach(g => { const pl = g.final?.length && g.players[g.final[0].i]; if (!g.players.some(x => key(x.name) === key(r.name))) return; if (pl && key(pl.name) === key(r.name)) { run++; r.best = Math.max(r.best, run); } else run = 0; }); });
+  // monthly seasons: most wins in the month (tie: higher total finishing money)
+  const seasons = {};
+  games.forEach(g => { if (!g.final?.length) return; const d = new Date(g.at), m = monthKey(d); const S2 = seasons[m] ||= { name: monthName(d), t: {} };
+    g.final.forEach((f, place) => { const pl = g.players[f.i]; if (!pl) return; const x = S2.t[key(pl.name)] ||= { name: pl.name, wins: 0, money: 0, games: 0 }; x.games++; x.money += f.v; if (place === 0) x.wins++; }); });
+  Object.values(seasons).forEach(se => { se.rank = Object.values(se.t).sort((a, b) => b.wins - a.wins || b.money - a.money); se.champ = se.rank[0]?.wins ? se.rank[0] : null; });
+  const now = seasons[monthKey(new Date())];
+  return { rows: Object.values(P).sort((a, b) => b.wins - a.wins || b.top - a.top), seasons, now, champ: now?.champ?.name || null, count: games.length };
+}
+async function loadFamily(force) {
+  if (FAM && !force) return FAM;
+  try { FAM = buildFamily(await rpc('get_family_board', { p_token: TOKEN })); } catch { FAM = FAM || { rows: [], seasons: {}, count: 0 }; }
+  renderSeats(); renderFamily('famPanel'); if (S?.phase === 'end') renderFamily('famEnd');
+  return FAM;
+}
+function renderFamily(id) {
+  const box = $(id); if (!box) return;
+  if (!FAM) { box.innerHTML = ''; loadFamily(); return; }
+  const past = Object.entries(FAM.seasons).filter(([k]) => k !== monthKey(new Date())).sort((a, b) => b[0].localeCompare(a[0], 'en', { numeric: true })).slice(0, 3);
+  box.innerHTML = `<h3 style="color:var(--brass2);font-size:22px;margin:16px 0 6px">Family leaderboard</h3>
+   ${!FAM.count ? '<p class="sub">No finished games in this family yet. Finish one and the standings start here.</p>' : `
+   <div class="season"><span class="trophy" aria-hidden="true">🏆</span><div><b>${esc(monthName(new Date()))} season</b>
+     ${FAM.now?.champ ? `<span>Champion so far: <b>${esc(FAM.now.champ.name)}</b> with ${FAM.now.champ.wins} win${FAM.now.champ.wins === 1 ? '' : 's'}</span>` : '<span>No winner yet this month. The first win takes the crown.</span>'}
+     ${past.length ? `<small>${past.map(([, se]) => `${esc(se.name)}: ${se.champ ? '🏆 ' + esc(se.champ.name) : 'no champion'}`).join(' · ')}</small>` : ''}</div></div>
+   <table class="fam"><thead><tr><th>Player</th><th>Wins</th><th>Streak</th><th>Best day</th></tr></thead><tbody>
+   ${FAM.rows.map(r => `<tr><td><b>${esc(r.name)}</b>${r.ai ? ' 🖥' : ''}${FAM.champ && FAM.champ.toLowerCase() === r.name.toLowerCase() ? ' 🏆' : ''}<small>${r.games} game${r.games === 1 ? '' : 's'}${Object.keys(r.badges).length ? ' · ' + Object.entries(r.badges).map(([b, n]) => esc(b) + (n > 1 ? ' ×' + n : '')).join(', ') : ''}</small></td>
+     <td class="num">${r.wins}</td><td class="num">${r.streak ? '🔥' + r.streak : '0'}${r.best > 1 ? `<small>best ${r.best}</small>` : ''}</td><td class="num">${r.bestDay ? '+' + money(r.bestDay) : '—'}</td></tr>`).join('')}</tbody></table>`}`;
 }
 function logText(e) {
   const p = e.payload;
-  if (e.kind === 'roll' || e.kind === 'skip' || e.kind === 'trades' || e.kind === 'announce' || e.kind === 'day_open' || e.kind === 'trading_open' || e.kind === 'open' || e.kind === 'game_end') return p.text;
+  if (e.kind === 'recap' || e.kind === 'roll' || e.kind === 'skip' || e.kind === 'trades' || e.kind === 'announce' || e.kind === 'day_open' || e.kind === 'trading_open' || e.kind === 'open' || e.kind === 'game_end') return p.text;
   return null;
 }
 function renderLog() {
@@ -872,17 +974,17 @@ async function doRoll() {
     busy = false; await sync(true);
   } catch (e) { toast(e.message); busy = false; await sync(false).catch(() => {}); }
 }
-async function doTrade(k, q, isUndo) {
+async function doTrade(k, q, isUndo, isShort) {
   if (busy) return; busy = true; render();
   try {
-    await play('trade', { token: TOKEN, k, q });
-    if (!isUndo) undoStack.push({ k, q });
+    await play(isShort ? 'short' : 'trade', { token: TOKEN, k, q });
+    if (!isUndo) undoStack.push({ k, q, short: !!isShort });
     busy = false; await sync(false);
   } catch (e) { busy = false; toast(e.message); await sync(false).catch(() => {}); }
 }
 async function doLiquidate() {
   if (busy) return; busy = true; render();
-  const held = C.map(c => ({ k: c.k, q: -S.players[ME.seat].h[c.k] })).filter(x => x.q < 0);
+  const P = S.players[ME.seat], held = [...C.map(c => ({ k: c.k, q: -P.h[c.k] })), ...C.map(c => ({ k: c.k, q: -(P.sh?.[c.k] || 0), short: true }))].filter(x => x.q < 0);
   try {
     await play('liquidate', { token: TOKEN });
     undoStack.push(...held);
@@ -896,6 +998,7 @@ async function doDone() {
 }
 
 document.addEventListener('click', e => {
+  const h2 = e.target.closest('[data-act="shorthelp2"]'); if (h2) { e.preventDefault(); $('shortHelp2').hidden = !$('shortHelp2').hidden; return; }
   if (!S || replaying) return;
   const t = e.target.closest('button,[data-react]'); if (!t || t.disabled) return;
   if (t.id === 'rollBtn') doRoll();
@@ -904,7 +1007,12 @@ document.addEventListener('click', e => {
   else if (t.dataset.lot) { lot = +t.dataset.lot; render(); }
   else if (t.dataset.buy) doTrade(t.dataset.buy, lot);
   else if (t.dataset.sell) doTrade(t.dataset.sell, -lot);
-  else if (t.dataset.act === 'undo') { const u = undoStack.pop(); if (u) doTrade(u.k, -u.q, true); }
+  else if (t.dataset.act === 'undo') { const u = undoStack.pop(); if (u) doTrade(u.k, -u.q, true, u.short); }
+  else if (t.dataset.mode) { deskMode = t.dataset.mode; render(); }
+  else if (t.dataset.short) doTrade(t.dataset.short, lot, false, true);
+  else if (t.dataset.cover) doTrade(t.dataset.cover, -lot, false, true);
+  else if (t.dataset.act === 'rematch') doRematch(t);
+  else if (t.dataset.act === 'famload') loadFamily(true);
   else if (t.dataset.act === 'done') doDone();
   else if (t.dataset.act === 'liquidate') doLiquidate();
   else if (t.dataset.newsx) { newsGone.add(+t.dataset.newsx); store.set('cb_newsx', [...newsGone].slice(-50)); renderNews(); }

@@ -259,9 +259,10 @@ export const TITLES = {
  splits: ['Split Specialist', 'Double Trouble'],
  last: ['Best Sport', 'Most Room to Grow', 'Future Comeback Kid'],
  cautious: ['Cash Is King', 'Slow and Steady', 'Vault Keeper'],
- steady: ['Steady Hand', 'Cool Customer', 'Calm in the Storm']
+ steady: ['Steady Hand', 'Cool Customer', 'Calm in the Storm'],
+ shorts: ['Bear Hunter', 'Shadow Trader', 'Down Is Up']
 };
-export const BADGE = { winner: '👑', dividends: '💰', crashes: '💥', trader: '📊', gambler: '🎲', splits: '✨', last: '🌱', cautious: '🏦', steady: '🧭' };
+export const BADGE = { winner: '👑', dividends: '💰', crashes: '💥', trader: '📊', gambler: '🎲', splits: '✨', last: '🌱', cautious: '🏦', steady: '🧭', shorts: '🐻' };
 
 
 // ---------- more lines (merged into LINES above) ----------
@@ -389,7 +390,8 @@ export function tagsForRoll(ev, me) {
 export function tagsForTrades(ev) {
   const t = [];
   if (!ev.list || !ev.list.length) return ['no_trade', 'any'];
-  const buys = ev.list.filter(x => x.q > 0), sells = ev.list.filter(x => x.q < 0);
+  const own = ev.list.filter(x => !x.short); if (!own.length) return ['any'];
+  const buys = own.filter(x => x.q > 0), sells = own.filter(x => x.q < 0);
   if (ev.again) t.push('buy_again');
   if (buys.some(x => x.v >= 250000)) t.push('buy_big');
   if (buys.some(x => x.p < 100)) t.push('dip_buy');

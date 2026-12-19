@@ -32,9 +32,14 @@ function rollAction(st, rng) {
 export const DEFAULT_SETUP = { mood: 'balanced', cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quietStart: 22, quietEnd: 8, allUS: true, tz: 'America/Chicago' };
 export const US_ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'];
 
-export function netWorth(s, p) { return p.cash + C.reduce((a, c) => a + p.h[c.k] * s.price[c.k], 0); }
+// Short selling: p.sh[k] = shares owed, p.se[k] = collateral put up (cents).
+// A short is worth 2 × collateral − shares × price, never below $0, so the most you can lose is what you put up.
+export function shortValue(p, k, price) { const n = p.sh?.[k] || 0; return n ? Math.max(0, 2 * p.se[k] - n * price) : 0; }
+const zero = () => Object.fromEntries(C.map(c => [c.k, 0]));
+function shorts(p) { p.sh ||= zero(); p.se ||= zero(); return p; }
+export function netWorth(s, p) { return p.cash + C.reduce((a, c) => a + p.h[c.k] * s.price[c.k] + shortValue(p, c.k, s.price[c.k]), 0); }
 export function standings(s) { return s.players.map((p, i) => ({ i, v: netWorth(s, p) })).sort((a, b) => b.v - a.v); }
-function snap(s) { return { price: { ...s.price }, players: s.players.map(p => ({ cash: p.cash, h: { ...p.h } })) }; }
+function snap(s) { return { price: { ...s.price }, players: s.players.map(p => ({ cash: p.cash, h: { ...p.h }, sh: { ...(p.sh || zero()) }, se: { ...(p.se || zero()) } })) }; }
 const humans = s => s.players.map((p, i) => i).filter(i => !s.players[i].ai);
 
 // ---------- deadlines with quiet hours ----------
@@ -78,7 +83,7 @@ export function createGame(setupIn, playersIn, now = Date.now(), rng = Math.rand
     players: playersIn.map((p, i) => ({
       name: (p.name || '').trim() || `Player ${i + 1}`, ai: !!p.ai, cash: setup.cash * 100,
       h: Object.fromEntries(C.map(c => [c.k, 0])), done: !!p.ai, pending: [],
-      stats: { divs: 0, lost: 0, splits: 0, trades: 0, maxBet: 0, lastBuy: null, streak: 0, everLed: false }
+      stats: { divs: 0, lost: 0, splits: 0, trades: 0, maxBet: 0, lastBuy: null, streak: 0, everLed: false, shortGain: 0, bestDay: 0 }, sh: zero(), se: zero()
     })),
     deadline: null, warned: false, leader: null, titles: null, lastRoll: null, startedAt: now
   };
@@ -114,21 +119,44 @@ export function trade(s0, i, k, q) {
   p.done = false;
   return s;
 }
+// Short selling (only when the host turned it on). q > 0 opens a short, q < 0 covers it.
+export function short(s0, i, k, q) {
+  const s = clone(s0), p = s.players[i], pr = s.price[k];
+  if (!s.setup.shorts) throw new Error('Short selling is off in this game');
+  if (s.phase !== 'trade') throw new Error('Trading is closed right now');
+  if (!p || p.ai) throw new Error('Not your seat');
+  if (!CM[k] || !Number.isInteger(q) || q === 0 || Math.abs(q) % 100) throw new Error('Bad trade');
+  shorts(p); let dc;
+  if (q > 0) { if (p.cash < q * pr) throw new Error('Not enough cash to put up for that short'); dc = -q * pr; p.se[k] += q * pr; p.sh[k] += q; }
+  else {
+    const n = -q; if (p.sh[k] < n) throw new Error('Not enough short shares to cover');
+    const e = Math.round(p.se[k] * n / p.sh[k]); dc = Math.max(0, 2 * e - n * pr);
+    p.se[k] -= e; p.sh[k] -= n; p.stats.shortGain = (p.stats.shortGain || 0) + dc - e;
+  }
+  p.cash += dc;
+  const last = p.pending[p.pending.length - 1];
+  if (last && last.short && last.k === k && Math.sign(last.q) !== Math.sign(q) && Math.abs(last.q) >= Math.abs(q)) { last.q += q; last.dc += dc; last.v = Math.abs(last.q) * pr; if (!last.q) p.pending.pop(); }
+  else p.pending.push({ k, q, p: pr, v: Math.abs(q) * pr, short: true, dc });
+  p.done = false;
+  return s;
+}
 // Sell every share the player owns at today's prices (the Liquidate button).
 export function liquidate(s0, i) {
   let s = s0;
   C.forEach(c => { const q = s.players[i]?.h[c.k]; if (q > 0) s = trade(s, i, c.k, -q); });
+  C.forEach(c => { const q = s.players[i]?.sh?.[c.k]; if (q > 0) s = short(s, i, c.k, -q); });
   if (s === s0) throw new Error('Not enough shares to sell');
   return s;
 }
 function tradesEvent(s, i) {
   const p = s.players[i], list = p.pending.filter(x => x.q);
   let again = false;
-  list.filter(x => x.q > 0).forEach(x => { const before = p.stats.lastBuy; recordBuy(s, i, x.k); if (before === x.k) again = true; });
+  list.filter(x => x.q > 0 && !x.short).forEach(x => { const before = p.stats.lastBuy; recordBuy(s, i, x.k); if (before === x.k) again = true; });
   p.stats.trades += list.length;
   list.forEach(x => { if (x.q > 0) p.stats.maxBet = Math.max(p.stats.maxBet, x.v); });
-  const soldOut = list.some(x => x.q < 0) && C.every(c => p.h[c.k] === 0);
-  const text = list.length ? `${p.name}${p.ai ? ' (computer)' : ''} ` + list.map(x => `${x.q > 0 ? 'bought' : 'sold'} ${sh(Math.abs(x.q))} ${CM[x.k].n} at ${px(x.p)}`).join(', ') + '.'
+  const soldOut = list.some(x => x.q < 0 && !x.short) && C.every(c => p.h[c.k] === 0);
+  const verb = x => x.short ? (x.q > 0 ? 'shorted' : 'covered a short on') : (x.q > 0 ? 'bought' : 'sold');
+  const text = list.length ? `${p.name}${p.ai ? ' (computer)' : ''} ` + list.map(x => `${verb(x)} ${sh(Math.abs(x.q))} ${CM[x.k].n} at ${px(x.p)}`).join(', ') + '.'
     : `${p.name}${p.ai ? ' (computer)' : ''} holds steady.`;
   p.pending = [];
   const ev = { kind: 'trades', player_seat: i, payload: { seat: i, list, again, soldOut, streak: p.stats.streak, text } };
@@ -158,6 +186,7 @@ function closeMarket(s, events, now, rng) {
   });
   if (s.session >= s.setup.days) { endGame(s, events, rng); return; }
   s.session++; s.phase = 'roll'; s.rollsLeft = s.setup.rounds * s.players.length; s.warned = false;
+  s.dayStart = s.players.map(p => netWorth(s, p)); s.dayPrice = { ...s.price };
   events.push({ kind: 'day_open', payload: { session: s.session, text: pick(ANNOUNCE.day_open, { day: s.session }, rng) } });
   startTurn(s, events, now);
 }
@@ -191,6 +220,10 @@ function doRoll(s, events, now, rng, auto, taunt) {
       ev.holders = s.players.map((pl, j) => ({ i: j, v: pl.h[k] * m })).filter(x => x.v > 0);
       ev.holders.forEach(x => { s.players[x.i].cash += x.v; s.players[x.i].stats.divs += x.v; });
       msg = `${c.n} pays a ${m}¢ dividend` + (ev.holders.length ? `: ${ev.holders.map(x => `${s.players[x.i].name} +${money(x.v)}`).join(', ')}.` : ', but nobody holds it.');
+      // short sellers owe the dividend; if their cash runs out it comes out of their collateral
+      ev.shortPay = s.players.map((pl, j) => ({ i: j, v: (pl.sh?.[k] || 0) * m })).filter(x => x.v > 0);
+      ev.shortPay.forEach(x => { const pl = s.players[x.i], fromCash = Math.min(pl.cash, x.v); pl.cash -= fromCash; pl.se[k] = Math.max(0, pl.se[k] - (x.v - fromCash)); pl.stats.shortGain = (pl.stats.shortGain || 0) - x.v; });
+      if (ev.shortPay.length) msg += ` Short sellers pay it: ${ev.shortPay.map(x => `${s.players[x.i].name} −${money(x.v)}`).join(', ')}.`;
     } else { ev.type = 'nodiv'; msg = `${c.n} is below par, so no dividend is paid.`; }
   } else {
     const d = a === 'up' ? m : -m, to = s.price[k] + d;
@@ -203,6 +236,16 @@ function doRoll(s, events, now, rng, auto, taunt) {
       msg = `${c.n} crashes to $0. All ${c.n} shares are lost, and it relists at $1.00.`;
     } else msg = `${c.n} ${a === 'up' ? 'rises' : 'falls'} ${m}¢ to ${px(to)}.`;
     // who won or lost how much (shown on the breaking-news card)
+    // shorts are forced to close: at $2.00 after a split (painful), at $0 after a crash (a payday)
+    if (ev.type === 'split' || ev.type === 'crash') {
+      const at = ev.type === 'split' ? 200 : 0;
+      ev.shortImpact = s.players.map((pl, j) => ({ j, n: pl.sh?.[k] || 0 })).filter(x => x.n > 0).map(({ j, n }) => {
+        const pl = s.players[j], e = pl.se[k], was = Math.max(0, 2 * e - n * ev.from), pay = Math.max(0, 2 * e - n * at);
+        pl.cash += pay; pl.stats.shortGain = (pl.stats.shortGain || 0) + pay - e; pl.sh[k] = 0; pl.se[k] = 0;
+        return { i: j, q: n, pay, delta: pay - was };
+      });
+      if (ev.shortImpact.length) msg += ' ' + ev.shortImpact.map(x => `${s.players[x.i].name}'s short closes at ${px(at)}: ${x.delta >= 0 ? '+' : '−'}${money(Math.abs(x.delta))}.`).join(' ');
+    }
     if (ev.type === 'split' || ev.type === 'crash') ev.impact = before.players.map((pl, j) => ({ i: j, q: pl.h[k] || 0 })).filter(x => x.q > 0)
       .map(x => ({ ...x, after: ev.type === 'split' ? x.q * 2 : 0, delta: ev.type === 'split' ? x.q * 2 * 100 - x.q * ev.from : -x.q * ev.from }));
   }
@@ -226,10 +269,24 @@ function doRoll(s, events, now, rng, auto, taunt) {
 }
 function nextTurn(s, events, now, rng) {
   s.turn = (s.turn + 1) % s.players.length; s.rollsLeft--;
+  if (s.rollsLeft <= 0) { recap(s, events); }
   if (s.rollsLeft <= 0) {
     if (s.session >= s.setup.days) endGame(s, events, rng);
     else openTrading(s, events, now, rng);
   } else startTurn(s, events, now);
+}
+// Market-close recap: how each player's day went, and the day's biggest movers.
+function recap(s, events) {
+  const start = s.dayStart || s.players.map(p => netWorth(s, p)), p0 = s.dayPrice || s.price;
+  const rows = s.players.map((p, i) => ({ i, d: netWorth(s, p) - start[i], v: netWorth(s, p) }));
+  rows.forEach(r => { const st = s.players[r.i].stats; st.bestDay = Math.max(st.bestDay || 0, r.d); });
+  const moves = C.map(c => ({ k: c.k, d: s.price[c.k] - p0[c.k] })).filter(x => x.d).sort((a, b) => Math.abs(b.d) - Math.abs(a.d));
+  const best = [...rows].sort((a, b) => b.d - a.d)[0], worst = [...rows].sort((a, b) => a.d - b.d)[0];
+  const sign = d => (d >= 0 ? '+' : '−') + money(Math.abs(d));
+  const text = `Market day ${s.session} recap: ` + (best.d > 0 ? `${s.players[best.i].name} had the best day (${sign(best.d)}). ` : 'Nobody gained ground today. ')
+    + (worst.d < 0 && worst.i !== best.i ? `${s.players[worst.i].name} had the roughest (${sign(worst.d)}). ` : '')
+    + (moves.length ? `Biggest mover: ${CM[moves[0].k].n} ${moves[0].d > 0 ? 'up' : 'down'} ${Math.abs(moves[0].d)}¢.` : 'Prices ended where they started.');
+  events.push({ kind: 'recap', payload: { session: s.session, rows: rows.sort((a, b) => b.d - a.d), moves: moves.slice(0, 3), text } });
 }
 const SKIP = ['Time ran out, so {name}\'s turn was skipped.', '{name} sat this roll out. The dice move on.', 'No roll from {name} this time. On to the next player!'];
 function skipTurn(s, events, now, rng) {
@@ -332,6 +389,7 @@ function endGame(s, events, rng) {
     { key: 'gambler', f: p => p.stats.maxBet, why: v => `Biggest single buy: ${money(v)}` },
     { key: 'trader', f: p => p.stats.trades, why: v => `Made ${plural(v, 'trade')}` },
     { key: 'crashes', f: p => p.stats.lost, why: v => `Rode out ${v} crash${v === 1 ? '' : 'es'}` },
+    { key: 'shorts', f: p => p.stats.shortGain || 0, why: v => `Made ${money(v)} short selling` },
     { key: 'cautious', f: p => p.cash, why: v => `Finished with ${money(v)} in cash` },
   ];
   const pairs = [];
