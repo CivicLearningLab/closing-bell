@@ -324,6 +324,8 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
 .titles li b{color:var(--brass2)}
 .you{font-size:12px;font-weight:700;color:#24130a;background:var(--ivory);border-radius:20px;padding:1px 8px;margin-left:4px}
 .btnlink{display:grid;place-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:#3a2415;color:var(--ink);text-decoration:none;font-size:15px}
+.table.lobby #seats,.table.lobby #race,.table.lobby .boardbox,.table.lobby #newsArea,.table.lobby .log,.table.lobby .fampanel{display:none}
+.table.lobby{display:block;max-width:560px;margin:24px auto 0}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:70;background:#4a1c17;border:1px solid #a8443a;color:#ffd9d2;border-radius:10px;padding:10px 16px;max-width:90vw}
 </style>
 </head>
@@ -980,13 +982,15 @@ function myRsvp() { return PLAYERS.find(p => p.id === ME.id)?.rsvp || 'yes'; }
 // Before the game starts (invites out), or for someone who passed / didn't answer in time.
 function renderLobby() {
   const box = $('lobbyArea'), r = myRsvp(), out = r === 'no' || r === 'expired';
-  if (G.status !== 'lobby' && !out && !(G.status === 'abandoned' && S.cancelled)) { box.hidden = true; return false; }
+  const tbl = document.querySelector('#game .table');
+  if (G.status !== 'lobby' && !out && !(G.status === 'abandoned' && S.cancelled)) { box.hidden = true; tbl.classList.remove('lobby'); return false; }
+  tbl.classList.add('lobby');
   ['rollArea', 'tradeArea', 'endArea'].forEach(id => $(id).hidden = true); box.hidden = false;
   const host = PLAYERS.find(p => p.is_host)?.name || 'The host', humans = PLAYERS.filter(p => !p.is_bot);
   const icon = p => p.is_bot ? '🖥' : ({ yes: '✓', pending: '…', no: '✗', expired: '✗' })[p.rsvp] || '';
   const list = `<ul class="rsvp">${PLAYERS.filter(p => p.seat < 6 || G.status === 'lobby').map(p => `<li class="${p.rsvp}"><b>${icon(p)}</b> ${esc(p.name)}${p.id === ME.id ? ' <span class="you">you</span>' : ''}<small>${p.is_bot ? 'computer player' : p.is_host ? 'host' : ({ yes: 'joined', pending: 'no reply yet', no: 'passed', expired: "didn't answer" })[p.rsvp]}</small></li>`).join('')}</ul>`;
   if (G.status === 'abandoned') { $('status').innerHTML = '<b>Called off</b>'; box.innerHTML = `<h2>Game called off</h2><p class="lead">Not enough people joined, so this game didn't start.</p>${list}<a class="btnlink" href="./">Set up a new game</a>`; return true; }
-  if (out) { $('status').innerHTML = '<b>Not playing</b>'; box.innerHTML = `<h2>${r === 'no' ? 'You passed on this game' : 'This game started without you'}</h2><p class="lead">${r === 'no' ? "No problem. You'll still get invites to future games." : "The 2-hour window to join ran out. You'll still get invites to future games."}</p>`; return true; }
+  if (out) { $('status').innerHTML = '<b>Not playing</b>'; box.innerHTML = `<h2>${r === 'no' ? 'You passed on this game' : 'This game started without you'}</h2><p class="lead">${r === 'no' ? "No problem. You'll still get invites to future games." : "It started before you answered. You'll still get invites to future games."}</p>`; return true; }
   $('status').innerHTML = '<b>Waiting for everyone to join</b>';
   const dl = new Date(G.invite_deadline || S.inviteDeadline).getTime();
   box.innerHTML = r === 'pending'
