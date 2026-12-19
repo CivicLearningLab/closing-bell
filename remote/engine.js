@@ -1,6 +1,6 @@
 // Closing Bell rules engine, shared by the remote page and the server.
 // Pure functions over a plain JSON state. Money is in cents, prices in cents (100 = $1.00).
-import { ANNOUNCE, TITLES, LINES, TAUNTS, pick, fill, suggest, tagsForRoll, tagsForTrades, tauntOptions } from './reactions.js';
+import { ANNOUNCE, TITLES, BADGE, LINES, TAUNTS, pick, fill, suggest, tagsForRoll, tagsForTrades, tauntOptions } from './reactions.js';
 
 export const C = [
   { k: 'gold', n: 'Gold' }, { k: 'silver', n: 'Silver' }, { k: 'oil', n: 'Oil' },
@@ -321,16 +321,32 @@ export function botNewsReactions(s, evRow, rng = Math.random) {
 function endGame(s, events, rng) {
   s.phase = 'end'; s.deadline = null;
   const r = standings(s);
-  const T = [];
-  const add = (key, i) => T.push({ seat: i, title: TITLES[key][Math.floor(rng() * TITLES[key].length)] });
-  add('winner', r[0].i);
-  const by = f => s.players.map((p, i) => ({ i, v: f(p) })).sort((a, b) => b.v - a.v)[0];
-  const d = by(p => p.stats.divs); if (d.v > 0) add('dividends', d.i);
-  const cr = by(p => p.stats.lost); if (cr.v > 0) add('crashes', cr.i);
-  const tr = by(p => p.stats.trades); if (tr.v > 0) add('trader', tr.i);
-  const g = by(p => p.stats.maxBet); if (g.v > 0) add('gambler', g.i);
-  const sp = by(p => p.stats.splits); if (sp.v > 0) add('splits', sp.i);
-  if (r.length > 2) add('last', r[r.length - 1].i);
+  // Everyone gets exactly one title (a badge), the one that best fits how they played.
+  const T = [], given = new Set(), used = new Set();
+  const give = (key, i, why) => { T.push({ seat: i, key, icon: BADGE[key], title: TITLES[key][Math.floor(rng() * TITLES[key].length)], why }); given.add(i); used.add(key); };
+  const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  give('winner', r[0].i, `Finished first with ${money(r[0].v)}`);
+  const cats = [
+    { key: 'dividends', f: p => p.stats.divs, why: v => `Collected ${money(v)} in dividends` },
+    { key: 'splits', f: p => p.stats.splits, why: v => `Held through ${plural(v, 'split')}` },
+    { key: 'gambler', f: p => p.stats.maxBet, why: v => `Biggest single buy: ${money(v)}` },
+    { key: 'trader', f: p => p.stats.trades, why: v => `Made ${plural(v, 'trade')}` },
+    { key: 'crashes', f: p => p.stats.lost, why: v => `Rode out ${v} crash${v === 1 ? '' : 'es'}` },
+    { key: 'cautious', f: p => p.cash, why: v => `Finished with ${money(v)} in cash` },
+  ];
+  const pairs = [];
+  cats.forEach((c, ci) => {
+    const vals = s.players.map(c.f), max = Math.max(...vals);
+    if (max > 0) s.players.forEach((p, i) => { if (vals[i] > 0) pairs.push({ i, c, v: vals[i], score: vals[i] / max - ci * 0.001 }); });
+  });
+  pairs.sort((a, b) => b.score - a.score);
+  pairs.forEach(x => { if (!given.has(x.i) && !used.has(x.c.key) && x.score > 0.5) give(x.c.key, x.i, x.c.why(x.v)); });
+  r.forEach((x, place) => {
+    if (given.has(x.i)) return;
+    if (place === r.length - 1 && r.length > 2 && !used.has('last')) give('last', x.i, `Finished with ${money(x.v)}. Next game is yours`);
+    else give('steady', x.i, `Finished with ${money(x.v)}`);
+  });
+  T.sort((a, b) => r.findIndex(x => x.i === a.seat) - r.findIndex(x => x.i === b.seat));
   s.titles = T; s.final = r;
   events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.final, {}, rng) } });
   events.push({ kind: 'game_end', payload: { standings: r, titles: T, text: `${s.players[r[0].i].name} wins with ${money(r[0].v)}!` } });

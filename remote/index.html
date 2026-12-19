@@ -275,6 +275,15 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .chat li b{color:var(--brass2)}
 .chat li small{color:var(--mute);margin-left:4px}
 .chat form{display:flex;gap:6px}
+.badges{list-style:none;padding:0;margin:0 0 14px;display:grid;gap:10px}
+.badges li{display:grid;grid-template-columns:64px 1fr;gap:12px;align-items:center;background:var(--deep);border-radius:14px;padding:10px 12px;border:1px solid var(--line)}
+.badges li.me{border-color:var(--brass2)}
+.badges .medal{width:64px;height:64px;border-radius:50%;display:grid;place-items:center;font-size:30px;position:relative;
+ background:radial-gradient(circle at 35% 30%,#fff3c4,#e8b84a 45%,#8a5a14 100%);box-shadow:inset 0 0 0 4px #c99633,inset 0 0 0 7px #fff1c1,0 4px 10px rgba(0,0,0,.5)}
+.badges li.win .medal{width:64px;height:64px;box-shadow:inset 0 0 0 4px #f2c230,inset 0 0 0 7px #fff8d8,0 0 18px rgba(242,194,48,.7)}
+.badges b{display:block;color:var(--brass2);font-size:18px;line-height:1.2}
+.badges .who{display:block;font-weight:700}
+.badges small{display:block;color:var(--mute);font-size:13px}
 .titles{list-style:none;padding:0;margin:0 0 14px;display:grid;gap:6px}
 .titles li{background:var(--deep);border-radius:10px;padding:8px 12px}
 .titles li b{color:var(--brass2)}
@@ -812,7 +821,7 @@ function renderEnd() {
   $('endArea').innerHTML = `<h2>${esc(S.players[r[0].i].name)} wins</h2>
    <p style="margin:0;color:var(--mute)">Net worth is cash plus every share at its final price.</p>
    <ol class="rank">${r.map(x => `<li><div class="top"><span>${esc(S.players[x.i].name)}${x.i === ME.seat ? '<span class="you">you</span>' : ''}</span><span>${money(x.v)}</span></div><div class="bar"><i style="width:${x.v / max * 100}%"></i></div></li>`).join('')}</ol>
-   ${S.titles?.length ? `<h3 style="color:var(--brass2);font-size:22px;margin-bottom:6px">Titles</h3><ul class="titles">${S.titles.map(t => `<li><b>${esc(t.title)}</b>: ${esc(S.players[t.seat].name)}</li>`).join('')}</ul>` : ''}
+   ${S.titles?.length ? `<h3 style="color:var(--brass2);font-size:22px;margin-bottom:6px">Badges</h3><ul class="badges">${S.titles.map(t => `<li class="${t.seat === ME.seat ? 'me' : ''} ${t.key === 'winner' ? 'win' : ''}"><span class="medal" aria-hidden="true">${t.icon || '🏅'}</span><span><b>${esc(t.title)}</b><span class="who">${esc(S.players[t.seat].name)}${t.seat === ME.seat ? ' (you)' : ''}</span>${t.why ? `<small>${esc(t.why)}</small>` : ''}</span></li>`).join('')}</ul>` : ''}
    <a class="big" style="display:grid;place-items:center;text-decoration:none" href="./">Start a new remote game</a>`;
 }
 function logText(e) {

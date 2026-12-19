@@ -258,8 +258,10 @@ export const TITLES = {
  gambler: ['Biggest Gambler', 'All-In Artist', 'High Roller'],
  splits: ['Split Specialist', 'Double Trouble'],
  last: ['Best Sport', 'Most Room to Grow', 'Future Comeback Kid'],
- cautious: ['Cash Is King', 'Slow and Steady']
+ cautious: ['Cash Is King', 'Slow and Steady', 'Vault Keeper'],
+ steady: ['Steady Hand', 'Cool Customer', 'Calm in the Storm']
 };
+export const BADGE = { winner: '👑', dividends: '💰', crashes: '💥', trader: '📊', gambler: '🎲', splits: '✨', last: '🌱', cautious: '🏦', steady: '🧭' };
 
 
 // ---------- more lines (merged into LINES above) ----------
