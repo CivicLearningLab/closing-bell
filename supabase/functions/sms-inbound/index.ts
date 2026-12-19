@@ -20,7 +20,7 @@ const xml = (s: string) => s.replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;
 const twiml = (...msgs: string[]) => new Response(`<?xml version="1.0" encoding="UTF-8"?><Response>${msgs.filter(Boolean).map(m => `<Message>${xml(m)}</Message>`).join('')}</Response>`, { headers: { 'Content-Type': 'text/xml' } });
 // A first name from a text: letters only (plus space, hyphen, apostrophe), up to 3 words and 20 characters, capitalized.
 function cleanName(raw: string) {
-  const t = raw.replace(/[^\p{L}\s'\-.]/gu, ' ').replace(/\s+/g, ' ').trim();
+  const t = raw.replace(/^\s*(hi|hey|hello)?[\s,!.]*(my name is|my name's|name is|name's|this is|it's|its|it is|i'm|im|i am)\s+/i, '').replace(/[^\p{L}\s'\-.]/gu, ' ').replace(/\s+/g, ' ').trim();
   if (!t || /\d/.test(raw) || /https?:|www\./i.test(raw) || t.split(' ').length > 3) return null;
   const n = t.slice(0, 20).replace(/(^|[\s-])(\p{L})/gu, (_m, a, b) => a + b.toUpperCase());
   return n.length >= 1 ? n : null;
