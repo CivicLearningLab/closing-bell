@@ -16,7 +16,20 @@ const sh = n => n.toLocaleString('en-US');
 const clone = o => JSON.parse(JSON.stringify(o));
 const HOUR = 3600e3;
 
-export const DEFAULT_SETUP = { cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quietStart: 22, quietEnd: 8, allUS: true, tz: 'America/Chicago' };
+// Market mood weights the middle die (up / down / dividend). The commodity and amount dice are always fair.
+export const MOODS = {
+  balanced: { label: 'Balanced', w: { up: 2, down: 2, div: 2 } },
+  bull: { label: 'Bull market (more ups)', w: { up: 3, down: 1.5, div: 1.5 } },
+  volatile: { label: 'Volatile (more big swings, fewer dividends)', w: { up: 2.5, down: 2.5, div: 1 } },
+  dividends: { label: 'Dividend-rich (more payouts)', w: { up: 1.5, down: 1.5, div: 3 } },
+};
+function rollAction(st, rng) {
+  const w = (MOODS[st.mood] || MOODS.balanced).w, tot = w.up + w.down + w.div;
+  let r = rng() * tot; const a = r < w.up ? 'up' : (r -= w.up) < w.down ? 'down' : 'div';
+  const faces = F1.map((x, i) => x === a ? i : -1).filter(i => i >= 0);
+  return faces[Math.floor(rng() * faces.length)];
+}
+export const DEFAULT_SETUP = { mood: 'balanced', cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quietStart: 22, quietEnd: 8, allUS: true, tz: 'America/Chicago' };
 export const US_ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'];
 
 export function netWorth(s, p) { return p.cash + C.reduce((a, c) => a + p.h[c.k] * s.price[c.k], 0); }
@@ -159,7 +172,7 @@ export function roll(s0, i, { now = Date.now(), rng = Math.random, auto = false,
 }
 function doRoll(s, events, now, rng, auto, taunt) {
   const i = s.turn, p = s.players[i];
-  const faces = [Math.floor(rng() * 6), Math.floor(rng() * 6), Math.floor(rng() * 6)];
+  const faces = [Math.floor(rng() * 6), rollAction(s.setup, rng), Math.floor(rng() * 6)];
   const k = C[faces[0]].k, a = F1[faces[1]], m = F2[faces[2]], c = CM[k];
   const before = snap(s), leaderBefore = standings(s)[0].i;
   C.forEach(x => s.last[x.k] = 0);
@@ -257,11 +270,20 @@ export function needsWarning(s, now = Date.now()) {
   return s.phase === 'roll' && !s.warned && s.deadline && !s.players[s.turn].ai && s.setup.turnHours >= 4 && now >= s.deadline - 2 * HOUR && now < s.deadline;
 }
 
+// Blanks for roll taunts: a player to tease ({target}) and something they own ({theirs}), something I own ({mine}).
+export function tauntVars(s, me, rng = Math.random) {
+  const held = i => C.filter(c => s.players[i].h[c.k] > 0);
+  const others = s.players.map((p, i) => i).filter(i => i !== me);
+  const owners = others.filter(i => held(i).length);
+  const pool = owners.length && rng() < 0.7 ? owners : others;
+  const t = pool[Math.floor(rng() * pool.length)];
+  const th = t != null ? held(t) : [], mh = held(me);
+  const L = s.leader != null && s.leader !== me ? s.players[s.leader].name : null;
+  return { name: s.players[me].name, target: t != null ? s.players[t].name : null, theirs: th.length ? th[Math.floor(rng() * th.length)].n : null,
+    mine: mh.length ? mh[Math.floor(rng() * mh.length)].n : null, leader: L, stock: C[Math.floor(rng() * 6)].n };
+}
 function botTaunt(s, rng) {
-  const others = s.players.filter((p, i) => i !== s.turn);
-  const target = others[Math.floor(rng() * others.length)]?.name;
-  const L = s.leader != null && s.leader !== s.turn ? s.players[s.leader].name : null;
-  const o = tauntOptions({ target, leader: L, stock: C[Math.floor(rng() * 6)].n }, 1, new Set(), rng);
+  const o = tauntOptions(tauntVars(s, s.turn, rng), 1, new Set(), rng);
   return o[0]?.text || null;
 }
 // A computer player's reaction to an event, or null.

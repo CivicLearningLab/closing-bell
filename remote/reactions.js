@@ -221,12 +221,12 @@ export const TAUNTS = [
  't|Watch this.', 't|This one\'s for you, {target}.', 't|Sorry in advance, {target}.', 't|Take notes, everyone.', 't|Hold my coffee.',
  't|Prepare to be amazed.', 't|Brace yourselves.', 't|Say goodbye to your lead, {leader}.', 't|Watch and learn, {target}.', 't|Hope you didn\'t need those shares, {target}.',
  't|Nothing personal, {target}.', 't|I\'ve been practicing.', 't|Pay attention, this is how it\'s done.', 't|I can feel it.', 't|Somebody\'s about to be sad.',
- 't|{target}, look away.', 't|Your {stock} isn\'t safe, {target}.', 't|Time to shake things up.', 't|Let\'s ruin someone\'s day.', 't|Don\'t blink.',
+ 't|{target}, look away.', 't|Your {theirs} isn\'t safe, {target}.', 't|Time to shake things up.', 't|Let\'s ruin someone\'s day.', 't|Don\'t blink.',
  't|Got a feeling about this one.', 't|The comeback starts now.', 't|Mama needs a new pair of shoes!', 't|Daddy needs a new Grain silo.', 't|Read \'em and weep.',
  'd|Fortune favors the bold!', 'd|The fate of the market rests in my hands!', 'd|By the power of the dice!', 'd|Destiny awaits!', 'd|Let the chips fall where they may!',
  'd|This is my moment!', 'd|Witness greatness!', 'd|Behold!', 'd|All or nothing!', 'd|It is written in the dice!',
  'd|Into the arena!', 'd|The bell tolls for thee, {target}.', 'd|Feel the power of the market!', 'd|Fear me, Wall Street!', 'd|To glory!',
- 's|Bonds to the moon!', 's|{stock} to the moon!', 's|Roll roll roll your dice…', 's|Abracadabra!', 's|Bippity boppity profit!',
+ 's|Bonds to the moon!', 's|{mine} to the moon!', 's|Roll roll roll your dice…', 's|Abracadabra!', 's|Bippity boppity profit!',
  's|Dice, dice, baby.', 's|*blows on dice*', 's|*kisses dice for luck*', 's|*shakes dice dramatically*', 's|I asked my cat. My cat said roll.',
  's|Yolo.', 's|Here comes the money train. Choo choo!', 's|Eenie meenie miney mo…', 's|Dice don\'t fail me now.', 's|The dice and I have an understanding.',
  's|I\'m wearing my lucky socks.', 's|Rolling with my eyes closed.', 's|Hold on, let me stretch first.', 's|My horoscope said today\'s the day.', 's|The pegs are scared of me.',
@@ -325,13 +325,22 @@ ind: ['f|Industrials on the move!', 't|Get your hard hat, {name}.', 'd|Steel and
 for (const [k, v] of Object.entries(MORE)) LINES[k] = (LINES[k] || []).concat(v);
 const MORE_TAUNTS = [
  'f|Rooting for everybody. Mostly me.', 'f|May the best trader win.', 'f|Here\'s to a good roll for all of us.', 'f|Gonna be a nice one, I can tell.', 'f|Good luck to me!',
- 't|You\'re all gonna regret this.', 't|Clear the board, I\'m coming through.', 't|{leader}, enjoy your last few minutes on top.', 't|Somebody hide their {stock}.', 't|Taking requests. Kidding. I\'m not.',
+ 't|You\'re all gonna regret this.', 't|Clear the board, I\'m coming through.', 't|{leader}, enjoy your last few minutes on top.', 't|Hide your {theirs}, {target}.', 't|Taking requests. Kidding. I\'m not.',
  't|You\'ve had your fun. My turn.', 't|Ready to be humbled, {target}?', 't|I\'m about to change everything.', 't|Watch me move the market.', 't|Professional at work.',
  'd|The market bends to my will!', 'd|Tremble, traders!', 'd|Cue the dramatic music!', 'd|The die is cast!', 'd|Fortune, smile upon me!',
  's|Rubbing my lucky rabbit foot.', 's|Hold my juice box.', 's|Dice, do a flip!', 's|Shake shake shake…', 's|Rolling like a boss. A small boss.',
  's|Is this thing on?', 's|My grandma rolls better than this. Watch.', 's|Gonna roll a Gold, I can feel it in my bones.', 's|Spin to win!', 's|I hereby summon a dividend.'
 ];
 TAUNTS.push(...MORE_TAUNTS);
+// lines about what you own ({mine}) and what the player you're teasing owns ({theirs})
+TAUNTS.push(
+ 't|Nice {theirs} you\'ve got there, {target}. Shame if something happened to it.', 't|{target}, your {theirs} is looking nervous.',
+ 't|Sell your {theirs} while you can, {target}.', 't|My {mine} is better than your {theirs}, {target}.', 't|Say goodbye to your {theirs}, {target}.',
+ 't|{theirs}? Really, {target}? Bold choice.', 't|Your {theirs} is going down, {target}.', 'd|{target}\'s {theirs} trembles!',
+ 's|{target}\'s {theirs} just felt a chill.', 'f|Come on, {mine}, do me proud.', 't|Come on, {mine}, make me rich!', 'd|My {mine} shall rise!',
+ 's|{mine}, I believe in you.', 's|Sending good vibes to my {mine}.', 'f|Big day for {mine}, I can feel it.', 'd|Rise, my {mine}! RISE!',
+ 's|Daddy needs a new {mine} silo.', 'f|Here\'s to my {mine} and everyone else\'s too.'
+);
 
 
 LINES.any = [
@@ -408,7 +417,7 @@ export function suggest(tags, vars, n = 5, seen = new Set(), rng = Math.random) 
 }
 export function tauntOptions(vars, n = 5, seen = new Set(), rng = Math.random) {
   const pool = TAUNTS.map((s, i) => ({ id: 'taunt:' + i, ...parse(s) }))
-    .filter(x => (vars.target || !x.text.includes('{target}')) && (vars.leader || !x.text.includes('{leader}')));
+    .filter(x => (x.text.match(/\{(\w+)\}/g) || []).every(m => vars[m.slice(1, -1)]));
   const out = [], tones = new Set();
   for (let guard = 0; out.length < n && guard < 300 && pool.length; guard++) {
     const j = Math.floor(rng() * pool.length), x = pool[j];
