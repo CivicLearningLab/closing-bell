@@ -64,8 +64,9 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .how b{color:var(--ink);display:block;margin-bottom:2px}
 
 
-.table{display:grid;gap:18px;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);grid-template-areas:"seats seats" "race race" "board side" "log side";align-items:start}
-@media(max-width:900px){.table{grid-template-columns:minmax(0,1fr);grid-template-areas:"seats" "race" "side" "board" "log"}}
+.table{display:grid;gap:18px;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);grid-template-areas:"seats seats" "race race" "board side" "log side" "fam side";align-items:start}
+@media(max-width:900px){.table{grid-template-columns:minmax(0,1fr);grid-template-areas:"seats" "race" "side" "board" "log" "fam"}}
+.fampanel{grid-area:fam}.fampanel:empty{display:none}
 /* seats */
 .seats{grid-area:seats;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
 @media(max-width:700px){.seats{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;padding-bottom:4px}.seat{flex:0 0 min(46%,190px);scroll-snap-align:start}}
@@ -346,7 +347,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
    <div class="panel" id="endArea" hidden></div>
   </div>
   <div class="panel log"><h2>Market log</h2><ol id="log"></ol></div>
-  <div class="panel log" id="famPanel"></div>
+  <div class="panel fampanel" id="famPanel"></div>
  </div>
 </section>
 </div></main>
@@ -890,6 +891,7 @@ function render() {
   if (S.phase === 'trade') renderTrade();
   if (S.phase === 'end') renderEnd();
   renderNews(); renderLog(); renderChat();
+  $('famPanel').hidden = S.phase === 'end';
 }
 function vars(extra = {}) { return { ...E.tauntVars(S, ME.seat), ...extra }; }
 function renderRoll() {
