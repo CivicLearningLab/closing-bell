@@ -6,7 +6,7 @@ import { createClient } from 'npm:@supabase/supabase-js@2';
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
-const MSG_JOIN = "Closing Bell: You're in! You'll get a text when it's your turn or trading opens in your family game. Up to 20 msgs per game. Msg & data rates may apply. Reply HELP for help, STOP to opt out.";
+const MSG_JOIN = "Closing Bell: You're in! You'll get game invites and a text when it's your turn or trading opens in your family game. Up to 20 msgs per game. Msg & data rates may apply. Reply HELP for help, STOP to opt out.";
 
 function normPhone(p: unknown) {
   const n = String(p || '').replace(/\D/g, '');

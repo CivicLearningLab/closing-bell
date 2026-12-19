@@ -1,4 +1,4 @@
-// Closing Bell incoming texts from Twilio: records JOIN / STOP and answers JOIN and HELP.
+// Closing Bell incoming texts from Twilio: records JOIN / STOP, answers JOIN and HELP, and takes YES / NO replies to game invites.
 // Point the Twilio number's "A message comes in" webhook at this function's URL (HTTP POST).
 // Deployed with verify_jwt = false; requests are checked with Twilio's signature instead.
 import { createClient } from 'npm:@supabase/supabase-js@2';
@@ -9,7 +9,9 @@ const JOIN = ['JOIN', 'YES', 'BELL', 'STOCKS', 'STOCK'];
 const RESTART = ['START', 'UNSTOP'];
 const STOP = ['STOP', 'STOPALL', 'END', 'QUIT', 'CANCEL', 'UNSUBSCRIBE', 'REVOKE', 'OPTOUT'];
 const HELP = ['HELP', 'INFO'];
-const MSG_JOIN = "Closing Bell: You're in! You'll get a text when it's your turn or trading opens in your family game. Up to 20 msgs per game. Msg & data rates may apply. Reply HELP for help, STOP to opt out.";
+const RSVP_YES = ['YES', 'Y', 'YEP', 'YEAH', 'IN', 'IM IN', 'IMIN', 'SURE', 'OK', 'OKAY'];
+const RSVP_NO = ['NO', 'N', 'NOPE', 'PASS', 'NOTHANKS', 'NOTHANKYOU', 'OUT', 'SKIP'];
+const MSG_JOIN = "Closing Bell: You're in! You'll get game invites and a text when it's your turn or trading opens in your family game. Up to 20 msgs per game. Msg & data rates may apply. Reply HELP for help, STOP to opt out.";
 const MSG_HELP = 'Closing Bell: turn reminders for a family board game. Questions? Ask the game host. Reply STOP to opt out.';
 
 const xml = (s: string) => s.replace(/[<>&'"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', "'": '&apos;', '"': '&quot;' }[c]!));
@@ -37,6 +39,20 @@ Deno.serve(async req => {
   const word = (params.get('Body') || '').trim().toUpperCase().replace(/[^A-Z]/g, '');
   if (!/^\+[1-9]\d{7,14}$/.test(from)) return twiml();
   const save = (opted_in: boolean) => sb.from('sms_optins').upsert({ phone: from, opted_in, last_keyword: word.slice(0, 20), updated_at: new Date().toISOString() });
+  // a reply to a game invite? (only when this number has an open invite)
+  if (RSVP_YES.includes(word) || RSVP_NO.includes(word)) {
+    const { data: inv } = await sb.from('players').select('token, game_id, games!inner(status)').eq('phone', from).eq('rsvp', 'pending').eq('games.status', 'lobby').order('created_at', { ascending: false }).limit(1);
+    if (inv?.length) {
+      const answer = RSVP_NO.includes(word) ? 'no' : 'yes';
+      const base = Deno.env.get('SUPABASE_URL')!;
+      const r = await fetch(`${base}/functions/v1/play`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'rsvp', token: inv[0].token, answer }) }).then(x => x.json()).catch(() => null);
+      const link = `https://civiclearninglab.github.io/closing-bell/remote/?p=${inv[0].token}`;
+      if (!r?.ok) return twiml('Closing Bell: That invite has closed. Ask the host for a new game. Reply STOP to opt out.');
+      return twiml(answer === 'yes'
+        ? `Closing Bell: You're in! ${r.started ? 'The game has started. Pick your stocks:' : 'The game starts when everyone answers. Your link:'} ${link} Reply STOP to opt out.`
+        : "Closing Bell: No problem, you're out of this game. You'll still get invites to future games. Reply STOP to stop all texts.");
+    }
+  }
   if (JOIN.includes(word)) { await save(true); return twiml(MSG_JOIN); }
   if (RESTART.includes(word)) { await save(true); return twiml(); }   // Twilio's own opt-out handling answers START
   if (STOP.includes(word)) { await save(false); return twiml(); }     // Twilio answers STOP itself

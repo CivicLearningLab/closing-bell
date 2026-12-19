@@ -226,6 +226,9 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .linkbtn{min-height:0;padding:0;border:0;background:none;color:var(--brass2);text-decoration:underline;font:inherit;cursor:pointer}
 details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:8px 12px}details.names summary{cursor:pointer;font-weight:600}
 .nameit{display:grid;grid-template-columns:4em 1fr auto;gap:6px;align-items:center;margin-top:6px}
+.rsvp{list-style:none;padding:0;margin:10px 0 14px;display:grid;gap:6px}
+.rsvp li{background:var(--deep);border-radius:10px;padding:8px 12px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.rsvp li small{color:var(--mute);margin-left:auto}.rsvp li.yes b{color:#8fe39f}.rsvp li.no b,.rsvp li.expired b{color:#ff9b8a}
 .ppl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
 .pchip{display:inline-flex;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#2c1b10}
 .pchip button{min-height:36px;border:0;border-radius:0;background:none;padding:0 10px;font-size:14px}
@@ -345,6 +348,7 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
   </div>
   <div class="side">
    <div class="panel news" id="newsArea" hidden></div>
+   <div class="panel" id="lobbyArea" hidden></div>
    <div class="panel" id="rollArea">
     <h2 id="rollTitle">Market day</h2>
     <div class="tray"><div class="dice" id="dice"></div></div>
@@ -459,7 +463,7 @@ function when(ms) {
 const setup = { np: 3, seats: [
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: 'Ada', ai: true, phone: '' },
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }],
-  cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, mood: 'balanced', shorts: false, family: null };
+  cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, mood: 'balanced', shorts: false, family: null, invite: true };
 
 /* ---------- the host's opted-in people list (unlocked by a private link on the host's own devices) ---------- */
 (() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { store.set('cb_hostkey', m[1]); history.replaceState(null, '', location.pathname + location.search); } })();
@@ -491,6 +495,7 @@ function showHome() {
     <div><label for="tradeHours">Time to trade</label><select id="tradeHours"><option value="2">2 hours</option><option value="4">4 hours</option><option value="8">8 hours</option><option value="12">12 hours</option><option value="24">24 hours</option></select></div>
   </div>
   <p class="note">Market mood only weights the Up / Down / Dividend die; the commodity and amount dice stay fair. A player who doesn't roll in time is skipped with no penalty.</p>
+  <label class="chk" for="invite"><input type="checkbox" id="invite"> Invite people first. Each person gets a text (or uses their link) to join or pass. The game starts when everyone answers, or after 2 hours without anyone who hasn't.</label>
   <label class="chk" for="shorts"><input type="checkbox" id="shorts"> Allow short selling (betting a stock will fall). Off by default. <a href="#shorthelp" data-act="shorthelp" style="color:var(--brass2)">How it works</a></label>
   <div id="shortHelp" class="note" hidden>${SHORT_HELP}</div>
   <div id="famBox"></div>
@@ -520,7 +525,7 @@ function renderSetupPeople() {
     <select data-f="ai" data-i="${i}" aria-label="Seat ${i + 1} is played by" ${i === 0 ? 'disabled' : ''}><option value="h" ${!s.ai ? 'selected' : ''}>Human</option><option value="c" ${s.ai ? 'selected' : ''}>Computer</option></select>
   </div>`).join('');
   ['cash','rounds','days','turnHours','tradeHours','mood'].forEach(k => $(k).value = setup[k]);
-  $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts;
+  $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts; $('invite').checked = setup.invite;
   famBox();
   const pn = document.querySelector('#home .note.phones'); if (pn) pn.hidden = true;
 }
@@ -536,7 +541,7 @@ async function renderMine() {
   // drop games that were ended early or no longer exist; keep finished ones so you can see results
   const rows = all.map((g, i) => ({ g, d: info[i] })).filter(r => r.d === undefined || (r.d && r.d.status !== 'abandoned'));
   store.set('cb_games', rows.map(r => r.g));
-  const tag = d => !d ? '' : d.status === 'finished' ? ' · <b>finished</b>' : ' · in progress';
+  const tag = d => !d ? '' : d.status === 'finished' ? ' · <b>finished</b>' : d.status === 'lobby' ? ' · waiting for replies' : ' · in progress';
   $('mine').innerHTML = rows.length ? `<p class="note"><b>Your games on this device:</b></p><ul class="mine">${rows.slice(-8).reverse().map(({ g, d }) =>
     `<li><a href="?h=${esc(g.host)}">${esc(g.name)}</a> <small>· started ${new Date(g.at).toLocaleDateString()}${tag(d)}</small><button data-forget="${esc(g.host)}" aria-label="Remove ${esc(g.name)} from this list">Remove</button></li>`).join('')}</ul>` : '';
 }
@@ -553,7 +558,7 @@ function renderSetup() {
     <input class="ph" data-f="phone" data-i="${i}" type="tel" inputmode="tel" value="${esc(s.phone)}" placeholder="Mobile (optional)" ${s.ai ? 'hidden' : ''} autocomplete="off" aria-label="Seat ${i + 1} mobile number">
   </div>`).join('');
   ['cash','rounds','days','turnHours','tradeHours','mood'].forEach(k => $(k).value = setup[k]);
-  $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts;
+  $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts; $('invite').checked = setup.invite;
   famBox();
 }
 $('home').addEventListener('click', async e => {
@@ -583,6 +588,7 @@ $('home').addEventListener('input', e => {
   else if (['cash','rounds','days','turnHours','tradeHours'].includes(t.id)) setup[t.id] = +t.value;
   else if (t.id === 'quiet') setup.quiet = t.checked;
   else if (t.id === 'shorts') setup.shorts = t.checked;
+  else if (t.id === 'invite') setup.invite = t.checked;
   else if (t.id === 'family') { setup.family = t.value; famBox(); }
   else if (t.id === 'famName') setup.famName = t.value;
 });
@@ -612,6 +618,7 @@ async function createGame(btn) {
     const r = await play('create', {
       name: `${names[0]}'s game`, family_host: setup.family || null, family_name: setup.family ? null : (setup.famName || '').trim() || null,
       setup: { shorts: setup.shorts, mood: setup.mood, cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      invite: setup.invite,
       host_key: PEOPLE ? store.get('cb_hostkey', null) : null,
       players: seats.map((s, i) => PEOPLE && !s.ai ? { pid: s.pid, name: (s.name || '').trim() || null, ai: false } : { name: names[i], ai: s.ai, phone: s.ai ? null : s.phone.trim() || null })
     });
@@ -634,19 +641,25 @@ async function showLinks(host) {
   const link = t => `${BASE}?p=${t}`;
   const first = d.players.find(p => !p.is_bot);
   $('links').innerHTML = `<h2>${esc(d.name)}</h2>
-   <p class="lead">Game code <b>${esc(d.code)}</b> · ${({ active: 'in progress', finished: 'finished', abandoned: 'ended early' })[d.status] || esc(d.status)}. Send each person <b>their own</b> link: whoever opens a link plays that seat. Bookmark this page to get back to these links.</p>
+   <p class="lead">Game code <b>${esc(d.code)}</b> · ${({ active: 'in progress', finished: 'finished', abandoned: 'ended early', lobby: `waiting for replies until ${when(new Date(d.invite_deadline).getTime())}` })[d.status] || esc(d.status)}. Send each person <b>their own</b> link: whoever opens a link plays that seat. Bookmark this page to get back to these links.</p>
    ${d.sms_enabled ? '' : '<p class="note">Automatic turn texts aren\'t switched on yet (waiting for carrier approval). Until then, the game doesn\'t text anyone, so tap <b>Text link</b> to send each link from your phone.</p>'}
    <ul class="links">${d.players.map(p => p.is_bot ? `<li class="bot">${esc(p.name)} · computer player</li>` : `<li>
-     <span class="who">${esc(p.name)}${p === first ? '<span class="you">you</span>' : ''}${p.phone_last4 ? (p.joined ? '<span class="pill ok">texts on</span>' : '<span class="pill wait">needs to text JOIN</span>') : ''}<small>${esc(link(p.token))}</small></span>
+     <span class="who">${esc(p.name)}${p === first ? '<span class="you">you</span>' : ''}${p.phone_last4 ? (p.joined ? '<span class="pill ok">texts on</span>' : '<span class="pill wait">needs to text JOIN</span>') : ''}${p === first ? '' : ({ pending: '<span class="pill wait">invited, no reply yet</span>', yes: d.status === 'lobby' ? '<span class="pill ok">joined</span>' : '', no: '<span class="pill">passed</span>', expired: '<span class="pill">didn\'t answer</span>' })[p.rsvp] || ''}<small>${esc(link(p.token))}</small></span>
      <button data-copy="${esc(link(p.token))}">Copy</button>
      ${p === first ? `<a class="big" style="display:grid;place-items:center;text-decoration:none;min-height:44px;width:auto;padding:0 14px;font-size:15px" href="${esc(link(p.token))}">Play</a>` : `<a class="btnlink" href="sms:?&body=${encodeURIComponent(`You're invited to a Closing Bell game! Your private link: ${link(p.token)}`)}">Text link</a>`}
    </li>`).join('')}</ul>
    <p class="note">Lost a link? Come back to this page anytime. Don't share this page's own address, because it shows everyone's links.</p>
-   ${d.status === 'active' ? '<button id="endBtn">End this game early</button>' : ''}`;
+   ${d.status === 'lobby' ? '<button class="big" id="startNowBtn">Start now with everyone who has joined</button>' : ''}
+   ${d.status === 'active' || d.status === 'lobby' ? '<button id="endBtn">End this game early</button>' : ''}`;
 }
 $('links').addEventListener('click', async e => {
   const c = e.target.closest('[data-copy]');
   if (c) { try { await navigator.clipboard.writeText(c.dataset.copy); c.textContent = 'Copied'; setTimeout(() => c.textContent = 'Copy', 1500); } catch { prompt('Copy this link:', c.dataset.copy); } }
+  if (e.target.id === 'startNowBtn') {
+    const h = new URLSearchParams(location.search).get('h'); e.target.disabled = true; e.target.textContent = 'Starting…';
+    try { const r = await play('start_now', { host_token: h }); if (!r.started) toast('Not enough people have joined yet, so the game was called off.'); } catch (err) { toast(err.message); }
+    showLinks(h); return;
+  }
   if (e.target.id === 'endBtn') {
     if (e.target.dataset.sure) { const h = new URLSearchParams(location.search).get('h'); await rpc('host_end_game', { p_host_token: h }); store.set('cb_games', store.get('cb_games', []).filter(g => g.host !== h)); showLinks(h); }
     else { e.target.dataset.sure = 1; e.target.textContent = 'Tap again to end the game for everyone'; }
@@ -963,9 +976,33 @@ async function poll() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && TOKEN) { quietSince = Date.now(); poll(); } });
 
 /* ---------- render the live game ---------- */
+function myRsvp() { return PLAYERS.find(p => p.id === ME.id)?.rsvp || 'yes'; }
+// Before the game starts (invites out), or for someone who passed / didn't answer in time.
+function renderLobby() {
+  const box = $('lobbyArea'), r = myRsvp(), out = r === 'no' || r === 'expired';
+  if (G.status !== 'lobby' && !out && !(G.status === 'abandoned' && S.cancelled)) { box.hidden = true; return false; }
+  ['rollArea', 'tradeArea', 'endArea'].forEach(id => $(id).hidden = true); box.hidden = false;
+  const host = PLAYERS.find(p => p.is_host)?.name || 'The host', humans = PLAYERS.filter(p => !p.is_bot);
+  const icon = p => p.is_bot ? '🖥' : ({ yes: '✓', pending: '…', no: '✗', expired: '✗' })[p.rsvp] || '';
+  const list = `<ul class="rsvp">${PLAYERS.filter(p => p.seat < 6 || G.status === 'lobby').map(p => `<li class="${p.rsvp}"><b>${icon(p)}</b> ${esc(p.name)}${p.id === ME.id ? ' <span class="you">you</span>' : ''}<small>${p.is_bot ? 'computer player' : p.is_host ? 'host' : ({ yes: 'joined', pending: 'no reply yet', no: 'passed', expired: "didn't answer" })[p.rsvp]}</small></li>`).join('')}</ul>`;
+  if (G.status === 'abandoned') { $('status').innerHTML = '<b>Called off</b>'; box.innerHTML = `<h2>Game called off</h2><p class="lead">Not enough people joined, so this game didn't start.</p>${list}<a class="btnlink" href="./">Set up a new game</a>`; return true; }
+  if (out) { $('status').innerHTML = '<b>Not playing</b>'; box.innerHTML = `<h2>${r === 'no' ? 'You passed on this game' : 'This game started without you'}</h2><p class="lead">${r === 'no' ? "No problem. You'll still get invites to future games." : "The 2-hour window to join ran out. You'll still get invites to future games."}</p>`; return true; }
+  $('status').innerHTML = '<b>Waiting for everyone to join</b>';
+  const dl = new Date(G.invite_deadline || S.inviteDeadline).getTime();
+  box.innerHTML = r === 'pending'
+    ? `<h2>${esc(host)} invited you</h2><p class="lead">Join this Closing Bell game? It starts when everyone answers, or at ${when(dl)}.</p>${list}
+       <div class="acts" style="grid-template-columns:1fr 1fr"><button data-rsvp="no">No thanks</button><button class="big" data-rsvp="yes">I'm in</button></div>`
+    : `<h2>Waiting for everyone</h2><p class="lead">${ME.is_host ? "You're the host." : "You're in!"} The game starts when everyone answers, or at ${when(dl)} with whoever has joined.${ME.is_host ? ' You can also start it now from your host page.' : ''}</p>${list}`;
+  return true;
+}
+async function doRsvp(answer, btn) {
+  btn.disabled = true;
+  try { await play('rsvp', { token: TOKEN, answer }); await sync(false); } catch (e) { toast(e.message); btn.disabled = false; }
+}
 function render() {
   if (!S) return;
   drawBoard(); renderSeats();
+  if (renderLobby()) { renderLog(); renderChat(); $('famPanel').hidden = true; return; }
   const st = S.setup, me = S.players[ME.seat];
   $('status').innerHTML = S.phase === 'end' ? '<b>Game over</b>' : S.phase === 'trade' ? (S.session === 0 ? '<b>Opening bell</b> · trading before market day 1' : `<b>Trading</b> after market day ${S.session} of ${st.days}`) : `<b>Market day ${S.session}</b> of ${st.days} · ${S.rollsLeft} roll${S.rollsLeft === 1 ? '' : 's'} until close`;
   if (G.status === 'abandoned') $('status').innerHTML = '<b>The host ended this game</b>';
@@ -1184,6 +1221,7 @@ document.addEventListener('click', e => {
   else if (t.dataset.act === 'famload') loadFamily(true);
   else if (t.dataset.act === 'done') doDone();
   else if (t.dataset.act === 'liquidate') doLiquidate();
+  else if (t.dataset.rsvp) doRsvp(t.dataset.rsvp, t);
   else if (t.dataset.newsx) { newsGone.add(+t.dataset.newsx); store.set('cb_newsx', [...newsGone].slice(-50)); renderNews(); }
   else if (t.dataset.nemo) sendReaction(+t.dataset.nseq, t.dataset.nemo);
   else if (t.dataset.npick != null) { const o = newsOpts[+t.dataset.npick]; if (o) sendReaction(+t.dataset.nseq, o.text, o.id); }

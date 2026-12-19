@@ -1,5 +1,5 @@
 // Closing Bell "play" Edge Function: every move goes through here so dice are rolled on the server.
-// Actions: create, roll, trade, short, liquidate, done, rematch, tick (computer turns, deadlines, queued texts).
+// Actions: create, rsvp, start_now, roll, trade, short, liquidate, done, rematch, tick (computer turns, deadlines, queued texts).
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
@@ -103,6 +103,9 @@ const ord = (n: number) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; re
 async function messageFor(kind: string, state: any, p: any) {
   const base = await setting('game_url', 'https://civiclearninglab.github.io/closing-bell/remote/');
   const link = `${base}?p=${p.token}`, tz = state.setup.tz || 'America/Chicago';
+  if (kind === 'invite') { const host = state.players.find((x: any, i: number) => i === (state.hostSeat ?? 0))?.name || 'Someone';
+    return `Closing Bell: ${host} invited you to a game. Reply YES to join or NO to pass, or open ${link} If you don't answer by ${fmtTime(state.inviteDeadline, tz)}, the game starts without you. Reply STOP to opt out.`; }
+  if (kind === 'start') return `Closing Bell: Your game has started! Trading is open until ${fmtTime(state.deadline, tz)}. Pick your stocks: ${link} Reply STOP to opt out.`;
   if (kind === 'turn') return `Closing Bell: It's your turn to roll, ${p.name}. Market day ${state.session} of ${state.setup.days}. Play here: ${link} Reply STOP to opt out.`;
   if (kind === 'trade') return `Closing Bell: The market has closed and trading is open until ${fmtTime(state.deadline, tz)}. Make your trades: ${link} Reply STOP to opt out.`;
   if (kind === 'warn') return `Closing Bell: Reminder, ${p.name}, your roll is waiting. Your turn will be skipped at ${fmtTime(state.deadline, tz)} if you haven't rolled by then. ${link} Reply STOP to opt out.`;
@@ -190,12 +193,62 @@ async function create(b: any, extra: any = {}) {
     game_id: g.id, seat: i, name: p.name, is_bot: p.ai, is_host: i === hostSeat, phone: p.phone,
   }))).select('seat,name,is_bot,token,phone');
   if (pe) throw pe;
-  const { error: ce } = await sb.rpc('server_commit', { p_game_id: g.id, p_expected_version: 0, p_state: state, p_events: events, p_current_seat: null, p_status: 'active' });
-  if (ce) throw ce;
-  return {
+  // Invitations: other people get a text (or use their link) to join or pass. The game starts when everyone answers or the window ends.
+  const invite = !!b.invite && players.filter((p: any, i: number) => !p.ai && i !== hostSeat).length > 0;
+  if (invite) {
+    const dl = E.deadlineFrom(now, Math.min(24, Math.max(0.5, +b.inviteHours || 2)), setup);
+    const lobbyState = { ...state, hostSeat, inviteDeadline: dl };
+    await sb.from('games').update({ status: 'lobby', invite_deadline: new Date(dl).toISOString(), state: lobbyState }).eq('id', g.id);
+    const ids = rows!.filter((r: any) => !r.is_bot && r.seat !== hostSeat).map((r: any) => r.seat);
+    await sb.from('players').update({ rsvp: 'pending' }).eq('game_id', g.id).in('seat', ids);
+    const ps = await loadPlayers(g.id);
+    for (const p of ps) if (p.rsvp === 'pending') await notify(g, lobbyState, p, 'invite');
+  } else {
+    const { error: ce } = await sb.rpc('server_commit', { p_game_id: g.id, p_expected_version: 0, p_state: state, p_events: events, p_current_seat: null, p_status: 'active' });
+    if (ce) throw ce;
+  }
+  return { status: invite ? 'lobby' : 'active',
     code: g.code, host_token: g.host_token,
     players: rows!.sort((a: any, b: any) => a.seat - b.seat).map((r: any) => ({ seat: r.seat, name: r.name, ai: r.is_bot, token: r.is_bot ? null : r.token, has_phone: !!r.phone })),
   };
+}
+
+// ---------- invitations ----------
+async function rsvp(b: any) {
+  const me = await loadByToken(b.token);
+  const g = await loadGame(me.game_id);
+  if (g.status !== 'lobby') throw new UserError(g.status === 'active' ? 'This game has already started' : 'This game is over');
+  if (me.is_bot || me.is_host) throw new UserError('Not your seat');
+  const answer = b.answer === 'no' ? 'no' : 'yes';
+  await sb.from('players').update({ rsvp: answer }).eq('id', me.id);
+  await sb.from('games').update({ version: g.version + 1 }).eq('id', g.id).eq('status', 'lobby');
+  const started = await maybeStart(g.id, false);
+  return { ok: true, answer, started };
+}
+// Start a lobby game once every invited person has answered (or the window ended, or the host says go).
+async function maybeStart(gameId: string, force: boolean) {
+  const g = await loadGame(gameId);
+  if (g.status !== 'lobby') return false;
+  const ps = await loadPlayers(g.id), now = Date.now();
+  const waiting = ps.some((p: any) => p.rsvp === 'pending');
+  if (waiting && !force && now < new Date(g.invite_deadline).getTime()) return false;
+  const inn = ps.filter((p: any) => p.rsvp === 'yes'), out = ps.filter((p: any) => p.rsvp !== 'yes');
+  if (inn.length < 2 || !inn.some((p: any) => !p.is_bot)) {
+    await sb.from('games').update({ status: 'abandoned', version: g.version + 1, state: { ...g.state, cancelled: 'Not enough people joined' } }).eq('id', g.id).eq('status', 'lobby');
+    return false;
+  }
+  // claim the start (only one caller wins), then renumber seats so the players who joined sit 0..n-1
+  const { data: claimed } = await sb.from('games').update({ status: 'active' }).eq('id', g.id).eq('status', 'lobby').select('id');
+  if (!claimed?.length) return false;
+  for (const [j, p] of out.entries()) await sb.from('players').update({ seat: 6 + j, rsvp: p.rsvp === 'pending' ? 'expired' : p.rsvp }).eq('id', p.id);
+  for (const [j, p] of inn.entries()) if (p.seat !== j) await sb.from('players').update({ seat: j }).eq('id', p.id);
+  const { state, events } = E.createGame(g.settings, inn.map((p: any) => ({ name: p.name, ai: p.is_bot })), now);
+  if (out.length) events.unshift({ kind: 'announce', payload: { text: `${out.map((p: any) => p.name).join(', ')} ${out.length === 1 ? 'is' : 'are'} sitting this one out.` } });
+  const { data, error } = await sb.rpc('server_commit', { p_game_id: g.id, p_expected_version: g.version, p_state: state, p_events: events, p_current_seat: null, p_status: 'active' });
+  if (error || !data?.ok) { console.error('start failed', error || data); return false; }
+  const fresh = await loadPlayers(g.id);
+  for (const p of fresh) if (!p.is_bot && p.rsvp === 'yes' && !p.is_host) await notify(g, state, p, 'start');
+  return true;
 }
 
 // Rematch: same players (and phones), same settings, same family. Everyone who taps it lands in the same new game.
@@ -221,6 +274,8 @@ async function rematch(b: any) {
 }
 
 async function tick() {
+  const { data: lobbies } = await sb.from('games').select('id').eq('status', 'lobby').lte('invite_deadline', new Date().toISOString()).limit(50);
+  for (const l of lobbies || []) await maybeStart(l.id, false).catch(e => console.error(e));
   const { data: games } = await sb.from('games').select('id,state,version').eq('status', 'active').limit(200);
   let moved = 0;
   for (const g of games || []) {
@@ -262,6 +317,13 @@ Deno.serve(async req => {
         return json({ ok: true, version: r.version });
       }
       case 'rematch': return json(await rematch(b));
+      case 'rsvp': return json(await rsvp(b));
+      case 'start_now': {
+        if (!/^[0-9a-f-]{36}$/i.test(b.host_token || '')) throw new UserError('Invalid host link');
+        const { data: hg } = await sb.from('games').select('id').eq('host_token', b.host_token).maybeSingle();
+        if (!hg) throw new UserError('Invalid host link');
+        return json({ ok: true, started: await maybeStart(hg.id, true) });
+      }
       case 'liquidate': {
         const me = await loadByToken(b.token);
         const r = await mutate(me.game_id, s => ({ state: E.liquidate(s, me.seat), events: [] }));
