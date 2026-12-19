@@ -85,8 +85,8 @@ async function afterCommit(g: any, state: any, events: any[], firstSeq: number) 
   // texts
   for (const ev of events) {
     if (ev.kind === 'turn') await notify(g, state, players[ev.payload.seat], 'turn');
-    else if (ev.kind === 'trading_open' && ev.payload.session > 0) for (const p of players) if (!p.is_bot) await notify(g, state, p, 'trade');
-    else if (ev.kind === 'game_end') for (const p of players) if (!p.is_bot) await notify(g, state, p, 'end');
+    else if (ev.kind === 'trading_open' && ev.payload.session > 0) { for (const p of players) if (!p.is_bot) await notify(g, state, p, 'trade'); }
+    else if (ev.kind === 'game_end') { for (const p of players) if (!p.is_bot) await notify(g, state, p, 'end'); }
   }
 }
 
@@ -222,7 +222,7 @@ async function rsvp(b: any) {
   if (g.status !== 'lobby') throw new UserError(g.status === 'active' ? 'This game has already started' : 'This game is over');
   if (me.is_bot || me.is_host) throw new UserError('Not your seat');
   const answer = b.answer === 'no' ? 'no' : 'yes';
-  await sb.from('players').update({ rsvp: answer }).eq('id', me.id);
+  await sb.from('players').update(b.live ? { rsvp: answer, live_at: new Date().toISOString() } : { rsvp: answer }).eq('id', me.id);
   await sb.from('games').update({ version: g.version + 1 }).eq('id', g.id).eq('status', 'lobby');
   const started = await maybeStart(g.id, false);
   return { ok: true, answer, started };

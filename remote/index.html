@@ -1013,7 +1013,7 @@ function renderLobby() {
 }
 async function doRsvp(answer, btn) {
   btn.disabled = true;
-  try { await play('rsvp', { token: TOKEN, answer }); await sync(false); } catch (e) { toast(e.message); btn.disabled = false; }
+  try { await play('rsvp', { token: TOKEN, answer, live: true }); await sync(false); } catch (e) { toast(e.message); btn.disabled = false; }
 }
 function render() {
   if (!S) return;
