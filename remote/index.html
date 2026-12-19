@@ -34,6 +34,8 @@ header .wrap{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-b
 header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;letter-spacing:.01em}
 #status{color:var(--mute)}
 .hdr{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.homelink{display:inline-grid;place-items:center;border:1px solid var(--line);background:#3a2415;color:var(--ink);text-decoration:none}
+.homelink[hidden]{display:none}
 .sndbtn{min-height:34px;padding:0 12px;font-size:14px;border-radius:17px;margin-left:10px}
 
 #status b{color:var(--ink)}
@@ -330,7 +332,7 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>Closing Bell</h1><div class="hdr"><div id="status">Remote play</div><span id="sndWrap"></span></div></div></header>
+<header><div class="wrap"><h1>Closing Bell</h1><div class="hdr"><div id="status">Remote play</div><a class="sndbtn homelink" id="homeLink" href="./" hidden>🏠 New game</a><span id="sndWrap"></span></div></div></header>
 <div class="tape" aria-hidden="true"><div id="tape"></div></div>
 <div class="replaybar" id="replaybar" hidden><div class="wrap"><span id="replayText"><b>Catching you up</b></span><button id="skipBtn">Skip replay</button></div></div>
 
@@ -1249,6 +1251,7 @@ document.addEventListener('keydown', e => { if ((e.key === ' ' || e.key === 'r')
 
 /* ---------- start ---------- */
 $('sndWrap').innerHTML = soundBtnHtml();
+$('homeLink').hidden = !/[?&](p|h)=/.test(location.search);
 const q = new URLSearchParams(location.search);
 if (q.get('p')) loadPlayer(q.get('p'));
 else if (q.get('h')) showLinks(q.get('h'));
