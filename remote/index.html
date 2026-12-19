@@ -223,6 +223,15 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .card{max-width:780px;margin:0 auto}
 .card h2{font-size:clamp(30px,4vw,42px);color:var(--brass2)}
 .lead{color:var(--mute);margin:8px 0 18px;max-width:62ch}
+.linkbtn{min-height:0;padding:0;border:0;background:none;color:var(--brass2);text-decoration:underline;font:inherit;cursor:pointer}
+details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:8px 12px}details.names summary{cursor:pointer;font-weight:600}
+.nameit{display:grid;grid-template-columns:4em 1fr auto;gap:6px;align-items:center;margin-top:6px}
+.ppl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.pchip{display:inline-flex;border:1px solid var(--line);border-radius:18px;overflow:hidden;background:#2c1b10}
+.pchip button{min-height:36px;border:0;border-radius:0;background:none;padding:0 10px;font-size:14px}
+.pchip button small{color:var(--mute);font-size:12px}
+.pchip .x{padding:0 9px;color:var(--mute);border-left:1px solid var(--line)}
+.pchip.in{opacity:.45}
 .seatr{display:grid;grid-template-columns:minmax(0,1fr) 8.5em minmax(0,1fr);gap:6px;margin-bottom:10px}
 .seatr label{grid-column:1/-1;margin:0}
 @media(max-width:560px){.seatr{grid-template-columns:minmax(0,1fr) 8.5em}.seatr .ph{grid-column:1/-1}}
@@ -452,6 +461,15 @@ const setup = { np: 3, seats: [
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }],
   cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, mood: 'balanced', shorts: false, family: null };
 
+/* ---------- the host's opted-in people list (unlocked by a private link on the host's own devices) ---------- */
+(() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { store.set('cb_hostkey', m[1]); history.replaceState(null, '', location.pathname + location.search); } })();
+let PEOPLE = null;   // [{pid, name, last4}] once unlocked
+const personLabel = x => x.name ? `${x.name} (···${x.last4})` : `No name yet (···${x.last4})`;
+async function loadPeople() {
+  const key = store.get('cb_hostkey', null); if (!key) return null;
+  try { PEOPLE = await rpc('people_list', { p_key: key }); } catch (e) { if (/Not allowed/.test(e.message)) store.set('cb_hostkey', null); PEOPLE = null; }
+  return PEOPLE;
+}
 function showHome() {
   $('home').hidden = false;
   const mine = store.get('cb_games', []);
@@ -461,8 +479,9 @@ function showHome() {
   <div id="mine"></div>
   <label>How many seats?</label>
   <div class="seg" id="np"></div>
+  <div id="people"></div>
   <div id="seatRows" style="margin-top:10px"></div>
-  <p class="note">Phone numbers are optional, and only you see them. Once turn texts are switched on, each person signs up once on the <a href="../sms.html#signup" style="color:var(--brass2)">text sign-up page</a> or texts <b>JOIN</b> to <b>(931) 465-3875</b>. Until then, you send each person their link yourself.</p>
+  <p class="note phones">Phone numbers are optional, and only you see them. Once turn texts are switched on, each person signs up once on the <a href="../sms.html#signup" style="color:var(--brass2)">text sign-up page</a> or texts <b>JOIN</b> to <b>(931) 465-3875</b>. Until then, you send each person their link yourself.</p>
   <div class="opts">
     <div><label for="mood">Market mood</label><select id="mood">${Object.entries(E.MOODS).map(([k, m]) => `<option value="${k}">${m.label}</option>`).join('')}</select></div>
     <div><label for="cash">Starting cash</label><select id="cash"><option value="2500">$2,500</option><option value="5000">$5,000</option><option value="10000">$10,000</option></select></div>
@@ -479,7 +498,31 @@ function showHome() {
   <div id="homeErr"></div>
   <button class="big" id="createBtn">Create the game and get links</button>`;
   renderSetup(); renderMine();
+  loadPeople().then(() => { if (PEOPLE) renderSetup(); });
 }
+function renderSetupPeople() {
+  $('np').innerHTML = [2,3,4,5,6].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
+  const picked = setup.seats.slice(0, setup.np).map(s => !s.ai && s.pid).filter(Boolean);
+  $('people').innerHTML = `<p class="note" style="margin:10px 0 6px">Human seats list everyone who has signed up for turn texts (${PEOPLE.length}). To add someone new, have them text <b>JOIN</b> to <b>(931) 465-3875</b> or use the <a href="../sms.html#signup" style="color:var(--brass2)">sign-up page</a>, then tap <button class="linkbtn" data-act="refreshPeople">Refresh the list</button>.</p>
+   ${PEOPLE.some(x => !x.name) ? `<details class="names"><summary>Give names to people who signed up by text (${PEOPLE.filter(x => !x.name).length})</summary>${PEOPLE.filter(x => !x.name).map(x => `<form class="nameit" data-pid="${x.pid}"><span>···${esc(x.last4)}</span><input maxlength="16" placeholder="Their name" aria-label="Name for the number ending ${esc(x.last4)}"><button>Save</button></form>`).join('')}</details>` : ''}`;
+  $('seatRows').innerHTML = setup.seats.slice(0, setup.np).map((s, i) => `<div class="seatr">
+    <label for="sp${i}">Seat ${i + 1}${i === 0 ? ' (you)' : ''}</label>
+    ${s.ai ? `<input id="sn${i}" data-f="name" data-i="${i}" maxlength="16" value="${esc(s.name)}" placeholder="Computer name" autocomplete="off">`
+      : `<select id="sp${i}" data-f="pid" data-i="${i}"><option value="">Choose a person…</option>${PEOPLE.map(x => `<option value="${x.pid}" ${s.pid === x.pid ? 'selected' : ''} ${s.pid !== x.pid && picked.includes(x.pid) ? 'disabled' : ''}>${esc(personLabel(x))}</option>`).join('')}</select>`}
+    <select data-f="ai" data-i="${i}" aria-label="Seat ${i + 1} is played by" ${i === 0 ? 'disabled' : ''}><option value="h" ${!s.ai ? 'selected' : ''}>Human</option><option value="c" ${s.ai ? 'selected' : ''}>Computer</option></select>
+  </div>`).join('');
+  ['cash','rounds','days','turnHours','tradeHours','mood'].forEach(k => $(k).value = setup[k]);
+  $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts;
+  const prev = store.get('cb_games', []).slice().reverse();
+  if (setup.family === null) setup.family = prev[0]?.host || '';
+  $('famBox').innerHTML = prev.length ? `<div class="opts" style="grid-template-columns:1fr"><div><label for="family">Family leaderboard</label><select id="family"><option value="">Start a new family leaderboard</option>${prev.slice(0, 8).map(g => `<option value="${esc(g.host)}" ${g.host === setup.family ? 'selected' : ''}>Add to the same family as ${esc(g.name)} (${new Date(g.at).toLocaleDateString()})</option>`).join('')}</select></div></div>` : '';
+  const pn = document.querySelector('#home .note.phones'); if (pn) pn.hidden = true;
+}
+$('home').addEventListener('submit', async e => {
+  const f = e.target.closest('.nameit'); if (!f) return; e.preventDefault();
+  const v = f.querySelector('input').value.trim(); if (!v) return;
+  try { await rpc('people_rename', { p_key: store.get('cb_hostkey', ''), p_pid: f.dataset.pid, p_name: v }); await loadPeople(); renderSetup(); } catch (err) { toast(err.message); }
+});
 async function renderMine() {
   const all = store.get('cb_games', []);
   if (!all.length) { $('mine').innerHTML = ''; return; }
@@ -493,6 +536,10 @@ async function renderMine() {
 }
 function renderSetup() {
   $('np').innerHTML = [2,3,4,5,6].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
+  const ppl = store.get('cb_people', []), used = new Set(setup.seats.slice(0, setup.np).map(x => x.name.trim().toLowerCase()));
+  if (PEOPLE) return renderSetupPeople();
+  $('people').innerHTML = ppl.length ? `<p class="note" style="margin:10px 0 6px"><b>Your people</b> (saved on this device only). Tap a name to put them in the next open seat.</p>
+    <div class="ppl">${ppl.map((x, j) => `<span class="pchip ${used.has(x.name.toLowerCase()) ? 'in' : ''}"><button data-person="${j}">${esc(x.name)}${x.phone ? ` <small>···${esc(x.phone.replace(/\D/g, '').slice(-4))}</small>` : ''}</button><button class="x" data-forgetp="${j}" aria-label="Forget ${esc(x.name)}">×</button></span>`).join('')}</div>` : '';
   $('seatRows').innerHTML = setup.seats.slice(0, setup.np).map((s, i) => `<div class="seatr">
     <label for="sn${i}">Seat ${i + 1}${i === 0 ? ' (you)' : ''}</label>
     <input id="sn${i}" data-f="name" data-i="${i}" maxlength="16" value="${esc(s.name)}" placeholder="${s.ai ? 'Computer name' : 'Name'}" autocomplete="off">
@@ -507,7 +554,18 @@ function renderSetup() {
 }
 $('home').addEventListener('click', async e => {
   const n = e.target.closest('[data-n]'); if (n) { setup.np = +n.dataset.n; renderSetup(); return; }
+  const pb = e.target.closest('[data-person]');
+  if (pb) {
+    const x = store.get('cb_people', [])[+pb.dataset.person]; if (!x) return;
+    if (setup.seats.slice(0, setup.np).some(s => s.name.trim().toLowerCase() === x.name.toLowerCase())) return;
+    let i = setup.seats.slice(0, setup.np).findIndex((s, k) => k > 0 && !s.name.trim());
+    if (i < 0 && setup.np < 6) { i = setup.np; setup.np++; }
+    if (i < 0) { $('homeErr').innerHTML = '<div class="err">All 6 seats are full. Clear a seat name first.</div>'; return; }
+    setup.seats[i] = { name: x.name, ai: false, phone: x.phone || '' }; renderSetup(); return;
+  }
+  const fp = e.target.closest('[data-forgetp]'); if (fp) { const l = store.get('cb_people', []); l.splice(+fp.dataset.forgetp, 1); store.set('cb_people', l); renderSetup(); return; }
   if (e.target.id === 'createBtn') createGame(e.target);
+  if (e.target.dataset.act === 'refreshPeople') { e.preventDefault(); await loadPeople(); renderSetup(); toast(PEOPLE ? `${PEOPLE.length} people signed up` : 'List locked on this device'); }
   if (e.target.dataset.act === 'shorthelp') { e.preventDefault(); $('shortHelp').hidden = !$('shortHelp').hidden; }
   const f = e.target.closest('[data-forget]'); if (f) { store.set('cb_games', store.get('cb_games', []).filter(g => g.host !== f.dataset.forget)); renderMine(); }
 });
@@ -515,15 +573,32 @@ $('home').addEventListener('input', e => {
   const t = e.target, i = +t.dataset.i;
   if (t.dataset.f === 'name') setup.seats[i].name = t.value;
   else if (t.dataset.f === 'phone') setup.seats[i].phone = t.value;
-  else if (t.dataset.f === 'ai') { setup.seats[i].ai = t.value === 'c'; renderSetup(); }
+  else if (t.dataset.f === 'ai') { setup.seats[i].ai = t.value === 'c'; if (setup.seats[i].ai && !setup.seats[i].name) setup.seats[i].name = ''; renderSetup(); }
+  else if (t.dataset.f === 'pid') { setup.seats[i].pid = t.value || null; const x = PEOPLE?.find(y => y.pid === t.value); setup.seats[i].name = x?.name || ''; renderSetup(); }
   else if (t.id === 'mood') setup.mood = t.value;
   else if (['cash','rounds','days','turnHours','tradeHours'].includes(t.id)) setup[t.id] = +t.value;
   else if (t.id === 'quiet') setup.quiet = t.checked;
   else if (t.id === 'shorts') setup.shorts = t.checked;
   else if (t.id === 'family') setup.family = t.value;
 });
+// Remember the people you play with (names and numbers stay on this device only).
+function rememberPeople(list) {
+  const ppl = store.get('cb_people', []);
+  list.filter(x => !x.ai && x.name && !/^Player \d$/.test(x.name)).forEach(x => {
+    const digits = x.phone.replace(/\D/g, '').slice(-10);
+    const j = ppl.findIndex(p => (digits && p.phone && p.phone.replace(/\D/g, '').slice(-10) === digits) || p.name.toLowerCase() === x.name.toLowerCase());
+    const row = { name: x.name, phone: x.phone || (j >= 0 ? ppl[j].phone : ''), at: Date.now() };
+    if (j >= 0) ppl.splice(j, 1);
+    ppl.unshift(row);
+  });
+  store.set('cb_people', ppl.slice(0, 40));
+}
 async function createGame(btn) {
   const seats = setup.seats.slice(0, setup.np);
+  if (PEOPLE) {
+    const miss = seats.findIndex(s => !s.ai && !s.pid);
+    if (miss >= 0) { $('homeErr').innerHTML = `<div class="err">Choose a person for seat ${miss + 1}, or make it a computer player.</div>`; return; }
+  }
   const bad = seats.findIndex(s => !s.ai && s.phone.trim() && s.phone.replace(/\D/g, '').length < 10);
   if (bad >= 0) { $('homeErr').innerHTML = `<div class="err">Seat ${bad + 1}'s phone number looks incomplete. Use 10 digits, or leave it blank.</div>`; return; }
   btn.disabled = true; btn.textContent = 'Creating…'; $('homeErr').innerHTML = '';
@@ -532,9 +607,11 @@ async function createGame(btn) {
     const r = await play('create', {
       name: `${names[0]}'s game`, family_host: setup.family || null,
       setup: { shorts: setup.shorts, mood: setup.mood, cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
-      players: seats.map((s, i) => ({ name: names[i], ai: s.ai, phone: s.ai ? null : s.phone.trim() || null }))
+      host_key: PEOPLE ? store.get('cb_hostkey', null) : null,
+      players: seats.map((s, i) => PEOPLE && !s.ai ? { pid: s.pid, name: (s.name || '').trim() || null, ai: false } : { name: names[i], ai: s.ai, phone: s.ai ? null : s.phone.trim() || null })
     });
     const mine = store.get('cb_games', []); mine.push({ host: r.host_token, name: `${names[0]}'s game`, at: Date.now(), me: r.players[0].token }); store.set('cb_games', mine);
+    rememberPeople(seats.map((s, i) => ({ name: names[i], phone: s.phone.trim(), ai: s.ai })));
     history.replaceState(null, '', `?h=${r.host_token}`);
     $('home').hidden = true; showLinks(r.host_token);
   } catch (err) { $('homeErr').innerHTML = `<div class="err">${esc(err.message)}</div>`; btn.disabled = false; btn.textContent = 'Create the game and get links'; }

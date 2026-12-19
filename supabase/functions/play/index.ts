@@ -164,7 +164,19 @@ async function create(b: any, extra: any = {}) {
     const { data: fg } = await sb.from('games').select('id,family_id').eq('host_token', b.family_host).maybeSingle();
     if (fg) family = fg.family_id || fg.id;
   }
-  const players = list.map((p: any, i: number) => ({ name: String(p.name || '').trim().slice(0, 16) || `Player ${i + 1}`, ai: !!p.ai, phone: p.ai ? null : normPhone(p.phone) }));
+  // seats picked from the opted-in people list (host's private key required); the server fills in their numbers
+  const pids = list.filter((p: any) => !p.ai && typeof p.pid === 'string').map((p: any) => p.pid);
+  const byPid: Record<string, any> = {};
+  if (pids.length) {
+    const { data, error } = await sb.rpc('people_resolve', { p_key: String(b.host_key || ''), p_pids: pids });
+    if (error) throw new UserError('Your people list is locked on this device. Open your private link again.');
+    (data || []).forEach((r: any) => { byPid[r.pid] = r; });
+    if (pids.some((x: string) => !byPid[x])) throw new UserError('Someone you picked is no longer signed up for texts.');
+  }
+  const players = list.map((p: any, i: number) => {
+    const r = !p.ai && p.pid ? byPid[p.pid] : null;
+    return { name: String(p.name || r?.name || '').trim().slice(0, 16) || `Player ${i + 1}`, ai: !!p.ai, phone: p.ai ? null : r ? r.phone : normPhone(p.phone) };
+  });
   const now = Date.now();
   const { state, events } = E.createGame(setup, players, now);
   let g: any = null;
