@@ -16,7 +16,8 @@ const sh = n => n.toLocaleString('en-US');
 const clone = o => JSON.parse(JSON.stringify(o));
 const HOUR = 3600e3;
 
-export const DEFAULT_SETUP = { cash: 5000, rounds: 2, days: 6, turnHours: 12, tradeHours: 24, quietStart: 22, quietEnd: 8, tz: 'America/Chicago' };
+export const DEFAULT_SETUP = { cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quietStart: 22, quietEnd: 8, allUS: true, tz: 'America/Chicago' };
+export const US_ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles'];
 
 export function netWorth(s, p) { return p.cash + C.reduce((a, c) => a + p.h[c.k] * s.price[c.k], 0); }
 export function standings(s) { return s.players.map((p, i) => ({ i, v: netWorth(s, p) })).sort((a, b) => b.v - a.v); }
@@ -24,21 +25,35 @@ function snap(s) { return { price: { ...s.price }, players: s.players.map(p => (
 const humans = s => s.players.map((p, i) => i).filter(i => !s.players[i].ai);
 
 // ---------- deadlines with quiet hours ----------
+// Quiet hours (default 10 PM to 8 AM). With allUS, it is quiet whenever it is quiet in ANY
+// continental US time zone, so the play window is about 11 AM to 10 PM Eastern.
+// Timers only run outside quiet hours.
+const FMT = {};
 function localHour(ms, tz) {
-  try { return +new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date(ms)); }
+  try { const f = FMT[tz] || (FMT[tz] = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' })); return +f.format(new Date(ms)) % 24; }
   catch { return new Date(ms).getUTCHours(); }
 }
+function quietIn(ms, tz, a, b) { const h = localHour(ms, tz); return a > b ? (h >= a || h < b) : (h >= a && h < b); }
 export function inQuiet(ms, st) {
-  const h = localHour(ms, st.tz), a = st.quietStart, b = st.quietEnd;
+  const a = st.quietStart, b = st.quietEnd;
   if (a == null || b == null || a === b) return false;
-  return a > b ? (h >= a || h < b) : (h >= a && h < b);
+  return (st.allUS ? US_ZONES : [st.tz]).some(tz => quietIn(ms, tz, a, b));
 }
+const STEP = 15 * 60e3;
 export function quietEndAfter(ms, st) {
   if (!inQuiet(ms, st)) return ms;
-  let t = ms; for (let i = 0; i < 24 * 4 && inQuiet(t, st); i++) t += 15 * 60e3;
-  const d = new Date(t); return t - d.getUTCMinutes() * 60e3 - d.getUTCSeconds() * 1e3 - d.getUTCMilliseconds(); // snap to the hour quiet time ends
+  let t = ms - (ms % STEP); for (let i = 0; i < 24 * 4 && inQuiet(t, st); i++) t += STEP;
+  return t;
 }
-export function deadlineFrom(now, hours, st) { return quietEndAfter(now + hours * HOUR, st); }
+// now + `hours` of non-quiet time
+export function deadlineFrom(now, hours, st) {
+  let t = quietEndAfter(now, st), left = hours * HOUR;
+  for (let i = 0; i < 7 * 24 * 4 && left > 0; i++) {
+    const next = t - (t % STEP) + STEP, chunk = Math.min(next - t, left);
+    if (!inQuiet(t, st)) { left -= chunk; t += chunk; } else t = next;
+  }
+  return quietEndAfter(t, st) === t ? t : quietEndAfter(t, st);
+}
 
 // ---------- setup ----------
 // players: [{name, ai}]
@@ -184,11 +199,21 @@ function doRoll(s, events, now, rng, auto, taunt) {
     events.push({ kind: 'announce', payload: { text: pick(L.stats.everLed ? ANNOUNCE.lead_change : ANNOUNCE.first_lead, { name: L.name, prev: s.players[leaderBefore].name }, rng) } });
   }
   s.players[leaderAfter].stats.everLed = true; s.leader = leaderAfter;
+  nextTurn(s, events, now, rng);
+}
+function nextTurn(s, events, now, rng) {
   s.turn = (s.turn + 1) % s.players.length; s.rollsLeft--;
   if (s.rollsLeft <= 0) {
     if (s.session >= s.setup.days) endGame(s, events, rng);
     else openTrading(s, events, now, rng);
   } else startTurn(s, events, now);
+}
+const SKIP = ['Time ran out, so {name}\'s turn was skipped.', '{name} sat this roll out. The dice move on.', 'No roll from {name} this time. On to the next player!'];
+function skipTurn(s, events, now, rng) {
+  const i = s.turn, p = s.players[i];
+  events.push({ kind: 'skip', player_seat: i, payload: { seat: i, text: fill(SKIP[Math.floor(rng() * SKIP.length)], { name: p.name }) } });
+  s.lastRoll = { seat: i, faces: s.lastRoll?.faces || [0, 0, 0], text: `${p.name}'s turn was skipped.`, type: 'skip' };
+  nextTurn(s, events, now, rng);
 }
 
 // ---------- computer players ----------
@@ -216,7 +241,7 @@ export function advance(s0, now = Date.now(), rng = Math.random) {
     if (s.phase === 'roll') {
       const p = s.players[s.turn];
       if (p.ai) { doRoll(s, events, now, rng, false, rng() < 0.2 ? botTaunt(s, rng) : null); continue; }
-      if (s.deadline && now >= s.deadline) { doRoll(s, events, now, rng, true, null); continue; }
+      if (s.deadline && now >= s.deadline) { skipTurn(s, events, now, rng); continue; }
     } else if (s.phase === 'trade') {
       if (s.players.every(q => q.done) || (s.deadline && now >= s.deadline)) {
         s.players.forEach((p, i) => { if (!p.done) { p.done = true; events.push(tradesEvent(s, i)); } });
