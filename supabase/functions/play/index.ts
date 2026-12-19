@@ -182,7 +182,7 @@ async function create(b: any, extra: any = {}) {
   let g: any = null;
   for (let i = 0; i < 5 && !g; i++) {
     const id = crypto.randomUUID();
-    const { data, error } = await sb.from('games').insert({ id, code: code6(), name: String(b.name || 'Closing Bell').slice(0, 60), settings: setup, state, version: 0, status: 'active', family_id: family || id, rematch_of: extra.rematch_of || null }).select().single();
+    const { data, error } = await sb.from('games').insert({ id, code: code6(), name: String(b.name || 'Closing Bell').slice(0, 60), settings: setup, state, version: 0, status: 'active', family_id: family || id, family_name: family ? null : (typeof b.family_name === 'string' ? b.family_name.trim().slice(0, 40) || null : null), rematch_of: extra.rematch_of || null }).select().single();
     if (!error) g = data; else if (String(error.message).includes('games_rematch_uniq')) throw new Error('REMATCH_EXISTS'); else if (!String(error.message).includes('duplicate')) throw error;
   }
   const hostSeat = extra.hostSeat != null && !players[extra.hostSeat]?.ai ? extra.hostSeat : players.findIndex((p: any) => !p.ai);

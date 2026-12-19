@@ -500,6 +500,14 @@ function showHome() {
   renderSetup(); renderMine();
   loadPeople().then(() => { if (PEOPLE) renderSetup(); });
 }
+// Family leaderboard choice: continue one you've used on this device, or start (and name) a new one.
+function famBox() {
+  const prev = store.get('cb_games', []).slice().reverse(), seen = new Set(), opts = [];
+  prev.forEach(g => { const k = g.fam ? 'f:' + g.fam.toLowerCase() : 'g:' + g.host; if (seen.has(k) || opts.length >= 8) return; seen.add(k); opts.push(g); });
+  if (setup.family === null) setup.family = opts[0]?.host || '';
+  $('famBox').innerHTML = `<div class="opts" style="grid-template-columns:1fr"><div><label for="family">Family leaderboard</label><select id="family"><option value="">Start a new family leaderboard</option>${opts.map(g => `<option value="${esc(g.host)}" ${g.host === setup.family ? 'selected' : ''}>${g.fam ? `Add to ${esc(g.fam)}` : `Add to the same family as ${esc(g.name)} (${new Date(g.at).toLocaleDateString()})`}</option>`).join('')}</select></div>
+   ${setup.family ? '' : `<div><label for="famName">Name the new family leaderboard</label><input id="famName" maxlength="40" placeholder="For example: The Atkinson Family" value="${esc(setup.famName || '')}" autocomplete="off"></div>`}</div>`;
+}
 function renderSetupPeople() {
   $('np').innerHTML = [2,3,4,5,6].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
   const picked = setup.seats.slice(0, setup.np).map(s => !s.ai && s.pid).filter(Boolean);
@@ -513,9 +521,7 @@ function renderSetupPeople() {
   </div>`).join('');
   ['cash','rounds','days','turnHours','tradeHours','mood'].forEach(k => $(k).value = setup[k]);
   $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts;
-  const prev = store.get('cb_games', []).slice().reverse();
-  if (setup.family === null) setup.family = prev[0]?.host || '';
-  $('famBox').innerHTML = prev.length ? `<div class="opts" style="grid-template-columns:1fr"><div><label for="family">Family leaderboard</label><select id="family"><option value="">Start a new family leaderboard</option>${prev.slice(0, 8).map(g => `<option value="${esc(g.host)}" ${g.host === setup.family ? 'selected' : ''}>Add to the same family as ${esc(g.name)} (${new Date(g.at).toLocaleDateString()})</option>`).join('')}</select></div></div>` : '';
+  famBox();
   const pn = document.querySelector('#home .note.phones'); if (pn) pn.hidden = true;
 }
 $('home').addEventListener('submit', async e => {
@@ -548,9 +554,7 @@ function renderSetup() {
   </div>`).join('');
   ['cash','rounds','days','turnHours','tradeHours','mood'].forEach(k => $(k).value = setup[k]);
   $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts;
-  const prev = store.get('cb_games', []).slice().reverse();
-  if (setup.family === null) setup.family = prev[0]?.host || '';
-  $('famBox').innerHTML = prev.length ? `<div class="opts" style="grid-template-columns:1fr"><div><label for="family">Family leaderboard</label><select id="family"><option value="">Start a new family leaderboard</option>${prev.slice(0, 8).map(g => `<option value="${esc(g.host)}" ${g.host === setup.family ? 'selected' : ''}>Add to the same family as ${esc(g.name)} (${new Date(g.at).toLocaleDateString()})</option>`).join('')}</select></div></div>` : '';
+  famBox();
 }
 $('home').addEventListener('click', async e => {
   const n = e.target.closest('[data-n]'); if (n) { setup.np = +n.dataset.n; renderSetup(); return; }
@@ -579,7 +583,8 @@ $('home').addEventListener('input', e => {
   else if (['cash','rounds','days','turnHours','tradeHours'].includes(t.id)) setup[t.id] = +t.value;
   else if (t.id === 'quiet') setup.quiet = t.checked;
   else if (t.id === 'shorts') setup.shorts = t.checked;
-  else if (t.id === 'family') setup.family = t.value;
+  else if (t.id === 'family') { setup.family = t.value; famBox(); }
+  else if (t.id === 'famName') setup.famName = t.value;
 });
 // Remember the people you play with (names and numbers stay on this device only).
 function rememberPeople(list) {
@@ -605,12 +610,13 @@ async function createGame(btn) {
   try {
     const names = seats.map((s, i) => s.name.trim() || (s.ai ? ['Ada','Bix','Cleo','Dash','Ezra','Finn'][i] : `Player ${i + 1}`));
     const r = await play('create', {
-      name: `${names[0]}'s game`, family_host: setup.family || null,
+      name: `${names[0]}'s game`, family_host: setup.family || null, family_name: setup.family ? null : (setup.famName || '').trim() || null,
       setup: { shorts: setup.shorts, mood: setup.mood, cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
       host_key: PEOPLE ? store.get('cb_hostkey', null) : null,
       players: seats.map((s, i) => PEOPLE && !s.ai ? { pid: s.pid, name: (s.name || '').trim() || null, ai: false } : { name: names[i], ai: s.ai, phone: s.ai ? null : s.phone.trim() || null })
     });
-    const mine = store.get('cb_games', []); mine.push({ host: r.host_token, name: `${names[0]}'s game`, at: Date.now(), me: r.players[0].token }); store.set('cb_games', mine);
+    const famName = setup.family ? (store.get('cb_games', []).find(g => g.host === setup.family)?.fam || null) : ((setup.famName || '').trim() || null);
+    const mine = store.get('cb_games', []); mine.push({ host: r.host_token, name: `${names[0]}'s game`, at: Date.now(), me: r.players[0].token, fam: famName }); store.set('cb_games', mine);
     rememberPeople(seats.map((s, i) => ({ name: names[i], phone: s.phone.trim(), ai: s.ai })));
     history.replaceState(null, '', `?h=${r.host_token}`);
     $('home').hidden = true; showLinks(r.host_token);
@@ -1072,7 +1078,7 @@ function buildFamily(games) {
 }
 async function loadFamily(force) {
   if (FAM && !force) return FAM;
-  try { FAM = buildFamily(await rpc('get_family_board', { p_token: TOKEN })); } catch { FAM = FAM || { rows: [], seasons: {}, count: 0 }; }
+  try { const d = await rpc('get_family_board', { p_token: TOKEN }); FAM = buildFamily(Array.isArray(d) ? d : d.games || []); FAM.name = Array.isArray(d) ? null : d.name; } catch { FAM = FAM || { rows: [], seasons: {}, count: 0 }; }
   renderSeats(); renderFamily('famPanel'); if (S?.phase === 'end') renderFamily('famEnd');
   return FAM;
 }
@@ -1080,7 +1086,7 @@ function renderFamily(id) {
   const box = $(id); if (!box) return;
   if (!FAM) { box.innerHTML = ''; loadFamily(); return; }
   const past = Object.entries(FAM.seasons).filter(([k]) => k !== monthKey(new Date())).sort((a, b) => b[0].localeCompare(a[0], 'en', { numeric: true })).slice(0, 3);
-  box.innerHTML = `<h3 style="color:var(--brass2);font-size:22px;margin:16px 0 6px">Family leaderboard</h3>
+  box.innerHTML = `<h3 style="color:var(--brass2);font-size:22px;margin:16px 0 6px">${FAM.name ? esc(FAM.name) + ' leaderboard' : 'Family leaderboard'}</h3>
    ${!FAM.count ? '<p class="sub">No finished games in this family yet. Finish one and the standings start here.</p>' : `
    <div class="season"><span class="trophy" aria-hidden="true">🏆</span><div><b>${esc(monthName(new Date()))} season</b>
      ${FAM.now?.champ ? `<span>Champion so far: <b>${esc(FAM.now.champ.name)}</b> with ${FAM.now.champ.wins} win${FAM.now.champ.wins === 1 ? '' : 's'}</span>` : '<span>No winner yet this month. The first win takes the crown.</span>'}
