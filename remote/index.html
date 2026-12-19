@@ -505,8 +505,8 @@ function famBox() {
   const prev = store.get('cb_games', []).slice().reverse(), seen = new Set(), opts = [];
   prev.forEach(g => { const k = g.fam ? 'f:' + g.fam.toLowerCase() : 'g:' + g.host; if (seen.has(k) || opts.length >= 8) return; seen.add(k); opts.push(g); });
   if (setup.family === null) setup.family = opts[0]?.host || '';
-  $('famBox').innerHTML = `<div class="opts" style="grid-template-columns:1fr"><div><label for="family">Family leaderboard</label><select id="family"><option value="">Start a new family leaderboard</option>${opts.map(g => `<option value="${esc(g.host)}" ${g.host === setup.family ? 'selected' : ''}>${g.fam ? `Add to ${esc(g.fam)}` : `Add to the same family as ${esc(g.name)} (${new Date(g.at).toLocaleDateString()})`}</option>`).join('')}</select></div>
-   ${setup.family ? '' : `<div><label for="famName">Name the new family leaderboard</label><input id="famName" maxlength="40" placeholder="For example: The Atkinson Family" value="${esc(setup.famName || '')}" autocomplete="off"></div>`}</div>`;
+  $('famBox').innerHTML = `<div class="opts" style="grid-template-columns:1fr"><div><label for="family">Leaderboard</label><select id="family"><option value="">Start a new leaderboard</option>${opts.map(g => `<option value="${esc(g.host)}" ${g.host === setup.family ? 'selected' : ''}>${g.fam ? `Add to ${esc(g.fam)}` : `Add to the same leaderboard as ${esc(g.name)} (${new Date(g.at).toLocaleDateString()})`}</option>`).join('')}</select></div>
+   ${setup.family ? '' : `<div><label for="famName">Name the new leaderboard</label><input id="famName" maxlength="40" placeholder="For example: The Atkinson Family" value="${esc(setup.famName || '')}" autocomplete="off"></div>`}</div>`;
 }
 function renderSetupPeople() {
   $('np').innerHTML = [2,3,4,5,6].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
@@ -1086,8 +1086,8 @@ function renderFamily(id) {
   const box = $(id); if (!box) return;
   if (!FAM) { box.innerHTML = ''; loadFamily(); return; }
   const past = Object.entries(FAM.seasons).filter(([k]) => k !== monthKey(new Date())).sort((a, b) => b[0].localeCompare(a[0], 'en', { numeric: true })).slice(0, 3);
-  box.innerHTML = `<h3 style="color:var(--brass2);font-size:22px;margin:16px 0 6px">${FAM.name ? esc(FAM.name) + ' leaderboard' : 'Family leaderboard'}</h3>
-   ${!FAM.count ? '<p class="sub">No finished games in this family yet. Finish one and the standings start here.</p>' : `
+  box.innerHTML = `<h3 style="color:var(--brass2);font-size:22px;margin:16px 0 6px">${FAM.name ? esc(FAM.name) + ' leaderboard' : 'Leaderboard'}</h3>
+   ${!FAM.count ? '<p class="sub">No finished games on this leaderboard yet. Finish one and the standings start here.</p>' : `
    <div class="season"><span class="trophy" aria-hidden="true">🏆</span><div><b>${esc(monthName(new Date()))} season</b>
      ${FAM.now?.champ ? `<span>Champion so far: <b>${esc(FAM.now.champ.name)}</b> with ${FAM.now.champ.wins} win${FAM.now.champ.wins === 1 ? '' : 's'}</span>` : '<span>No winner yet this month. The first win takes the crown.</span>'}
      ${past.length ? `<small>${past.map(([, se]) => `${esc(se.name)}: ${se.champ ? '🏆 ' + esc(se.champ.name) : 'no champion'}`).join(' · ')}</small>` : ''}</div></div>
