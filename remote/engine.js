@@ -1,0 +1,269 @@
+// Closing Bell rules engine, shared by the remote page and the server.
+// Pure functions over a plain JSON state. Money is in cents, prices in cents (100 = $1.00).
+import { ANNOUNCE, TITLES, LINES, TAUNTS, pick, fill, suggest, tagsForRoll, tagsForTrades, tauntOptions } from './reactions.js';
+
+export const C = [
+  { k: 'gold', n: 'Gold' }, { k: 'silver', n: 'Silver' }, { k: 'oil', n: 'Oil' },
+  { k: 'grain', n: 'Grain' }, { k: 'bonds', n: 'Bonds' }, { k: 'ind', n: 'Industrials' }
+];
+export const CM = Object.fromEntries(C.map(c => [c.k, c]));
+export const ACT = { up: 'Up', down: 'Down', div: 'Dividend' };
+export const F1 = ['up', 'up', 'down', 'down', 'div', 'div'];
+export const F2 = [5, 5, 10, 10, 20, 20];
+export const money = c => '$' + (c / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+export const px = c => '$' + (c / 100).toFixed(2);
+const sh = n => n.toLocaleString('en-US');
+const clone = o => JSON.parse(JSON.stringify(o));
+const HOUR = 3600e3;
+
+export const DEFAULT_SETUP = { cash: 5000, rounds: 2, days: 6, turnHours: 12, tradeHours: 24, quietStart: 22, quietEnd: 8, tz: 'America/Chicago' };
+
+export function netWorth(s, p) { return p.cash + C.reduce((a, c) => a + p.h[c.k] * s.price[c.k], 0); }
+export function standings(s) { return s.players.map((p, i) => ({ i, v: netWorth(s, p) })).sort((a, b) => b.v - a.v); }
+function snap(s) { return { price: { ...s.price }, players: s.players.map(p => ({ cash: p.cash, h: { ...p.h } })) }; }
+const humans = s => s.players.map((p, i) => i).filter(i => !s.players[i].ai);
+
+// ---------- deadlines with quiet hours ----------
+function localHour(ms, tz) {
+  try { return +new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', hourCycle: 'h23' }).format(new Date(ms)); }
+  catch { return new Date(ms).getUTCHours(); }
+}
+export function inQuiet(ms, st) {
+  const h = localHour(ms, st.tz), a = st.quietStart, b = st.quietEnd;
+  if (a == null || b == null || a === b) return false;
+  return a > b ? (h >= a || h < b) : (h >= a && h < b);
+}
+export function quietEndAfter(ms, st) { let t = ms; for (let i = 0; i < 24 * 4 && inQuiet(t, st); i++) t += 15 * 60e3; return t; }
+export function deadlineFrom(now, hours, st) { return quietEndAfter(now + hours * HOUR, st); }
+
+// ---------- setup ----------
+// players: [{name, ai}]
+export function createGame(setupIn, playersIn, now = Date.now(), rng = Math.random) {
+  const setup = { ...DEFAULT_SETUP, ...setupIn };
+  const s = {
+    v: 1, setup, phase: 'trade', session: 0, turn: 0, rollsLeft: 0,
+    price: Object.fromEntries(C.map(c => [c.k, 100])), last: Object.fromEntries(C.map(c => [c.k, 0])),
+    players: playersIn.map((p, i) => ({
+      name: (p.name || '').trim() || `Player ${i + 1}`, ai: !!p.ai, cash: setup.cash * 100,
+      h: Object.fromEntries(C.map(c => [c.k, 0])), done: !!p.ai, pending: [],
+      stats: { divs: 0, lost: 0, splits: 0, trades: 0, maxBet: 0, lastBuy: null, streak: 0, everLed: false }
+    })),
+    deadline: null, warned: false, leader: null, titles: null, lastRoll: null, startedAt: now
+  };
+  const events = [{ kind: 'open', payload: { text: 'Opening bell. Every peg sits at par, $1.00. Buy your first shares.' } }];
+  openTrading(s, events, now, rng);
+  return { state: s, events };
+}
+
+// ---------- trading ----------
+function openTrading(s, events, now, rng) {
+  s.phase = 'trade'; s.warned = false;
+  s.players.forEach((p, i) => { p.pending = []; p.done = p.ai; });
+  s.players.forEach((p, i) => { if (p.ai) { aiTrade(s, i, rng); events.push(tradesEvent(s, i)); } });
+  s.deadline = deadlineFrom(now, s.setup.tradeHours, s.setup);
+  events.push({ kind: 'trading_open', payload: { session: s.session, deadline: s.deadline, text: s.session === 0 ? 'Trading is open before market day 1.' : pick(ANNOUNCE.trade_open, {}, rng) } });
+}
+function recordBuy(s, i, k) {
+  const st = s.players[i].stats;
+  if (st.lastBuy === k) st.streak++; else { st.lastBuy = k; st.streak = 1; }
+}
+export function trade(s0, i, k, q) {
+  const s = clone(s0), p = s.players[i], pr = s.price[k];
+  if (s.phase !== 'trade') throw new Error('Trading is closed right now');
+  if (!p || p.ai) throw new Error('Not your seat');
+  if (!CM[k] || !Number.isInteger(q) || q === 0 || Math.abs(q) % 100) throw new Error('Bad trade');
+  if (q > 0) { if (p.cash < q * pr) throw new Error('Not enough cash'); p.cash -= q * pr; }
+  else { if (p.h[k] < -q) throw new Error('Not enough shares'); p.cash += -q * pr; }
+  p.h[k] += q;
+  // merge with a pending opposite trade (undo) or add
+  const last = p.pending[p.pending.length - 1];
+  if (last && last.k === k && Math.sign(last.q) !== Math.sign(q) && Math.abs(last.q) >= Math.abs(q)) { last.q += q; last.v = Math.abs(last.q) * pr; if (!last.q) p.pending.pop(); }
+  else p.pending.push({ k, q, p: pr, v: Math.abs(q) * pr });
+  p.done = false;
+  return s;
+}
+function tradesEvent(s, i) {
+  const p = s.players[i], list = p.pending.filter(x => x.q);
+  let again = false;
+  list.filter(x => x.q > 0).forEach(x => { const before = p.stats.lastBuy; recordBuy(s, i, x.k); if (before === x.k) again = true; });
+  p.stats.trades += list.length;
+  list.forEach(x => { if (x.q > 0) p.stats.maxBet = Math.max(p.stats.maxBet, x.v); });
+  const soldOut = list.some(x => x.q < 0) && C.every(c => p.h[c.k] === 0);
+  const text = list.length ? `${p.name}${p.ai ? ' (computer)' : ''} ` + list.map(x => `${x.q > 0 ? 'bought' : 'sold'} ${sh(Math.abs(x.q))} ${CM[x.k].n} at ${px(x.p)}`).join(', ') + '.'
+    : `${p.name}${p.ai ? ' (computer)' : ''} holds steady.`;
+  p.pending = [];
+  const ev = { kind: 'trades', player_seat: i, payload: { seat: i, list, again, soldOut, streak: p.stats.streak, text } };
+  return ev;
+}
+export function finishTrading(s0, i, now = Date.now(), rng = Math.random) {
+  const s = clone(s0), events = [];
+  if (s.phase !== 'trade') throw new Error('Trading is closed right now');
+  const p = s.players[i]; if (!p || p.ai) throw new Error('Not your seat');
+  if (!p.done) { p.done = true; events.push(tradesEvent(s, i)); announceTrades(s, i, events, rng); }
+  if (s.players.every(q => q.done)) closeMarket(s, events, now, rng);
+  return { state: s, events };
+}
+function announceTrades(s, i, events, rng) {
+  const p = s.players[i];
+  if (p.stats.streak >= 3) events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.buy_streak, { name: p.name, stock: CM[p.stats.lastBuy].n, count: p.stats.streak }, rng) } });
+}
+function closeMarket(s, events, now, rng) {
+  // barons: biggest holder of each commodity, announced once per change
+  s.barons = s.barons || {};
+  C.forEach(c => {
+    let best = -1, bq = 0; s.players.forEach((p, i) => { if (p.h[c.k] > bq) { bq = p.h[c.k]; best = i; } });
+    if (best >= 0 && s.barons[c.k] !== best && bq >= 2000 && rng() < 0.5) {
+      events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.baron, { name: s.players[best].name, stock: c.n }, rng) } });
+    }
+    s.barons[c.k] = best;
+  });
+  if (s.session >= s.setup.days) { endGame(s, events, rng); return; }
+  s.session++; s.phase = 'roll'; s.rollsLeft = s.setup.rounds * s.players.length; s.warned = false;
+  events.push({ kind: 'day_open', payload: { session: s.session, text: pick(ANNOUNCE.day_open, { day: s.session }, rng) } });
+  startTurn(s, events, now);
+}
+function startTurn(s, events, now) {
+  const p = s.players[s.turn];
+  s.warned = false;
+  if (p.ai) { s.deadline = null; return; }
+  s.deadline = deadlineFrom(now, s.setup.turnHours, s.setup);
+  events.push({ kind: 'turn', player_seat: s.turn, payload: { seat: s.turn, session: s.session, deadline: s.deadline } });
+}
+
+// ---------- rolling ----------
+export function roll(s0, i, { now = Date.now(), rng = Math.random, auto = false, taunt = null } = {}) {
+  const s = clone(s0), events = [];
+  if (s.phase !== 'roll') throw new Error('It isn\'t rolling time');
+  if (s.turn !== i) throw new Error('It isn\'t your turn');
+  doRoll(s, events, now, rng, auto, taunt);
+  return { state: s, events };
+}
+function doRoll(s, events, now, rng, auto, taunt) {
+  const i = s.turn, p = s.players[i];
+  const faces = [Math.floor(rng() * 6), Math.floor(rng() * 6), Math.floor(rng() * 6)];
+  const k = C[faces[0]].k, a = F1[faces[1]], m = F2[faces[2]], c = CM[k];
+  const before = snap(s), leaderBefore = standings(s)[0].i;
+  C.forEach(x => s.last[x.k] = 0);
+  const ev = { seat: i, faces, k, a, m, from: s.price[k], to: s.price[k], type: 'move', holders: [], auto, bot: p.ai, snap: before, anyHeld: s.players.some(q => q.h[k] > 0) };
+  let msg;
+  if (a === 'div') {
+    if (s.price[k] >= 100) {
+      ev.type = 'div';
+      ev.holders = s.players.map((pl, j) => ({ i: j, v: pl.h[k] * m })).filter(x => x.v > 0);
+      ev.holders.forEach(x => { s.players[x.i].cash += x.v; s.players[x.i].stats.divs += x.v; });
+      msg = `${c.n} pays a ${m}¢ dividend` + (ev.holders.length ? `: ${ev.holders.map(x => `${s.players[x.i].name} +${money(x.v)}`).join(', ')}.` : ', but nobody holds it.');
+    } else { ev.type = 'nodiv'; msg = `${c.n} is below par, so no dividend is paid.`; }
+  } else {
+    const d = a === 'up' ? m : -m, to = s.price[k] + d;
+    ev.to = Math.max(0, Math.min(200, to)); s.price[k] = to; s.last[k] = d;
+    if (to >= 200) {
+      ev.type = 'split'; s.price[k] = 100; s.players.forEach(pl => { if (pl.h[k]) pl.stats.splits++; pl.h[k] *= 2; });
+      msg = `${c.n} hits $2.00 and splits! Everyone's ${c.n} shares double, and the price resets to $1.00.`;
+    } else if (to <= 0) {
+      ev.type = 'crash'; s.price[k] = 100; s.players.forEach(pl => { if (pl.h[k]) pl.stats.lost++; pl.h[k] = 0; });
+      msg = `${c.n} crashes to $0. All ${c.n} shares are lost, and it relists at $1.00.`;
+    } else msg = `${c.n} ${a === 'up' ? 'rises' : 'falls'} ${m}¢ to ${px(to)}.`;
+  }
+  const leaderAfter = standings(s)[0].i;
+  ev.leaderNew = leaderAfter !== leaderBefore && s.session > 0;
+  ev.msg = msg; ev.text = `${p.name}${auto ? ' (auto-roll)' : ''} rolled ${c.n} · ${ACT[a]} · ${m}¢. ${msg}`;
+  s.lastRoll = { seat: i, faces, text: `${p.name}: ${msg}`, type: ev.type };
+  events.push({ kind: 'roll', player_seat: i, taunt: taunt ? String(taunt).slice(0, 140) : null, payload: ev });
+  // announcements
+  if (auto) events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.auto, { name: p.name }, rng) } });
+  if (ev.type === 'split') events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.split, { stock: c.n }, rng) } });
+  if (ev.type === 'crash') events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.crash, { stock: c.n }, rng) } });
+  const bigDiv = ev.holders.find(h => h.v >= 50000);
+  if (bigDiv) events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.big_div, { name: s.players[bigDiv.i].name, amount: money(bigDiv.v), stock: c.n }, rng) } });
+  if (ev.leaderNew) {
+    const L = s.players[leaderAfter];
+    events.push({ kind: 'announce', payload: { text: pick(L.stats.everLed ? ANNOUNCE.lead_change : ANNOUNCE.first_lead, { name: L.name, prev: s.players[leaderBefore].name }, rng) } });
+  }
+  s.players[leaderAfter].stats.everLed = true; s.leader = leaderAfter;
+  s.turn = (s.turn + 1) % s.players.length; s.rollsLeft--;
+  if (s.rollsLeft <= 0) {
+    if (s.session >= s.setup.days) endGame(s, events, rng);
+    else openTrading(s, events, now, rng);
+  } else startTurn(s, events, now);
+}
+
+// ---------- computer players ----------
+function aiTrade(s, i, rng) {
+  const p = s.players[i];
+  C.forEach(c => {
+    const pr = s.price[c.k], q = p.h[c.k];
+    if (q > 0 && (pr <= 30 || (pr < 90 && rng() < .35) || (pr >= 170 && rng() < .25))) { p.cash += q * pr; p.h[c.k] = 0; p.pending.push({ k: c.k, q: -q, p: pr, v: q * pr }); }
+  });
+  const picks = C.filter(c => s.price[c.k] >= 40 && s.price[c.k] <= 185)
+    .map(c => ({ c, sc: (s.price[c.k] >= 100 ? 2 : 1) + rng() * 1.6 })).sort((a, b) => b.sc - a.sc).slice(0, 1 + Math.floor(rng() * 3));
+  const each = Math.floor(p.cash * (.45 + rng() * .4) / Math.max(picks.length, 1));
+  picks.forEach(({ c }) => {
+    const pr = s.price[c.k], q = Math.floor(each / pr / 500) * 500;
+    if (q > 0 && q * pr <= p.cash) { p.cash -= q * pr; p.h[c.k] += q; p.pending.push({ k: c.k, q, p: pr, v: q * pr }); }
+  });
+  p.done = true;
+}
+
+// ---------- the clock: computer turns, deadlines ----------
+// Runs everything that is due. Returns events (may be empty).
+export function advance(s0, now = Date.now(), rng = Math.random) {
+  const s = clone(s0), events = [];
+  for (let guard = 0; guard < 500; guard++) {
+    if (s.phase === 'roll') {
+      const p = s.players[s.turn];
+      if (p.ai) { doRoll(s, events, now, rng, false, rng() < 0.2 ? botTaunt(s, rng) : null); continue; }
+      if (s.deadline && now >= s.deadline) { doRoll(s, events, now, rng, true, null); continue; }
+    } else if (s.phase === 'trade') {
+      if (s.players.every(q => q.done) || (s.deadline && now >= s.deadline)) {
+        s.players.forEach((p, i) => { if (!p.done) { p.done = true; events.push(tradesEvent(s, i)); } });
+        closeMarket(s, events, now, rng); continue;
+      }
+    }
+    break;
+  }
+  return { state: s, events };
+}
+// Should a "your roll is waiting" reminder go out? (2 hours before an auto-roll)
+export function needsWarning(s, now = Date.now()) {
+  return s.phase === 'roll' && !s.warned && s.deadline && !s.players[s.turn].ai && s.setup.turnHours >= 4 && now >= s.deadline - 2 * HOUR && now < s.deadline;
+}
+
+function botTaunt(s, rng) {
+  const others = s.players.filter((p, i) => i !== s.turn);
+  const target = others[Math.floor(rng() * others.length)]?.name;
+  const L = s.leader != null && s.leader !== s.turn ? s.players[s.leader].name : null;
+  const o = tauntOptions({ target, leader: L, stock: C[Math.floor(rng() * 6)].n }, 1, new Set(), rng);
+  return o[0]?.text || null;
+}
+// A computer player's reaction to an event, or null.
+export function botReaction(s, evRow, rng = Math.random) {
+  const bots = s.players.map((p, i) => i).filter(i => s.players[i].ai && i !== evRow.payload.seat);
+  if (!bots.length || rng() > 0.3) return null;
+  const b = bots[Math.floor(rng() * bots.length)];
+  const pl = evRow.payload, vars = { name: s.players[pl.seat]?.name, stock: CM[pl.k || pl.list?.[0]?.k]?.n || 'the market' };
+  const tags = evRow.kind === 'roll' ? tagsForRoll(pl, b) : tagsForTrades(pl);
+  const o = suggest(tags, vars, 1, new Set(), rng)[0];
+  return o ? { seat: b, body: o.text, line_id: o.id } : null;
+}
+
+// ---------- end ----------
+function endGame(s, events, rng) {
+  s.phase = 'end'; s.deadline = null;
+  const r = standings(s);
+  const T = [];
+  const add = (key, i) => T.push({ seat: i, title: TITLES[key][Math.floor(rng() * TITLES[key].length)] });
+  add('winner', r[0].i);
+  const by = f => s.players.map((p, i) => ({ i, v: f(p) })).sort((a, b) => b.v - a.v)[0];
+  const d = by(p => p.stats.divs); if (d.v > 0) add('dividends', d.i);
+  const cr = by(p => p.stats.lost); if (cr.v > 0) add('crashes', cr.i);
+  const tr = by(p => p.stats.trades); if (tr.v > 0) add('trader', tr.i);
+  const g = by(p => p.stats.maxBet); if (g.v > 0) add('gambler', g.i);
+  const sp = by(p => p.stats.splits); if (sp.v > 0) add('splits', sp.i);
+  if (r.length > 2) add('last', r[r.length - 1].i);
+  s.titles = T; s.final = r;
+  events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.final, {}, rng) } });
+  events.push({ kind: 'game_end', payload: { standings: r, titles: T, text: `${s.players[r[0].i].name} wins with ${money(r[0].v)}!` } });
+}
+
+// Public view of state (nothing secret is in state, but trim bulky stats for clients if needed).
+export function publicState(s) { return s; }

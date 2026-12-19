@@ -1,0 +1,223 @@
+// Closing Bell "play" Edge Function: every move goes through here so dice are rolled on the server.
+// Actions: create, roll, trade, done, tick (computer turns, deadlines, queued texts).
+// Deployed with verify_jwt = false; it checks each player's secret link token itself.
+import { createClient } from 'npm:@supabase/supabase-js@2';
+import * as E from './engine.js';
+
+const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+};
+const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
+class UserError extends Error {}
+
+async function setting(key: string, fallback: unknown) {
+  const { data } = await sb.from('app_settings').select('value').eq('key', key).maybeSingle();
+  return data ? data.value : fallback;
+}
+function code6() {
+  const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; const b = crypto.getRandomValues(new Uint8Array(6));
+  return Array.from(b, x => A[x % A.length]).join('');
+}
+function normPhone(p: string | null | undefined) {
+  if (!p) return null; const d = String(p).replace(/[^\d+]/g, '');
+  if (/^\+[1-9]\d{7,14}$/.test(d)) return d;
+  const n = d.replace(/\D/g, '');
+  if (n.length === 10) return '+1' + n;
+  if (n.length === 11 && n[0] === '1') return '+' + n;
+  return null;
+}
+
+async function loadByToken(token: string) {
+  if (!/^[0-9a-f-]{36}$/i.test(token || '')) throw new UserError('Invalid player link');
+  const { data: me } = await sb.from('players').select('*').eq('token', token).maybeSingle();
+  if (!me) throw new UserError('Invalid player link');
+  return me;
+}
+async function loadGame(id: string) {
+  const { data: g, error } = await sb.from('games').select('*').eq('id', id).single();
+  if (error) throw error; return g;
+}
+async function loadPlayers(gameId: string) {
+  const { data } = await sb.from('players').select('*').eq('game_id', gameId).order('seat');
+  return data || [];
+}
+
+// Apply fn(state) -> {state, events}, then run the clock, then commit. Retries on a conflict.
+async function mutate(gameId: string, fn: (s: any, now: number) => { state: any, events: any[] }) {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const g = await loadGame(gameId);
+    if (g.status !== 'active') throw new UserError('This game is over');
+    const now = Date.now();
+    let r = fn(g.state, now);
+    const adv = E.advance(r.state, now);
+    const state = adv.state, events = [...r.events, ...adv.events];
+    const status = state.phase === 'end' ? 'finished' : 'active';
+    const { data, error } = await sb.rpc('server_commit', {
+      p_game_id: gameId, p_expected_version: g.version, p_state: state, p_events: events,
+      p_current_seat: state.phase === 'roll' ? state.turn : null, p_status: status,
+    });
+    if (error) throw error;
+    if (data.ok) { await afterCommit(g, state, events, data.first_seq); return { state, version: data.version }; }
+  }
+  throw new UserError('The game was busy. Please try again.');
+}
+
+async function afterCommit(g: any, state: any, events: any[], firstSeq: number) {
+  if (!events.length) return;
+  const players = await loadPlayers(g.id);
+  // computer players sometimes react to what just happened
+  const rows: any[] = [];
+  events.forEach((ev, idx) => {
+    if (ev.kind !== 'roll' && !(ev.kind === 'trades' && ev.payload.list?.length)) return;
+    const r = E.botReaction(state, ev);
+    if (r) rows.push({ game_id: g.id, event_seq: firstSeq + idx, player_id: players[r.seat].id, body: r.body, line_id: r.line_id });
+  });
+  if (rows.length) await sb.from('reactions').insert(rows.slice(0, 3));
+  // texts
+  for (const ev of events) {
+    if (ev.kind === 'turn') await notify(g, state, players[ev.payload.seat], 'turn');
+    else if (ev.kind === 'trading_open' && ev.payload.session > 0) for (const p of players) if (!p.is_bot) await notify(g, state, p, 'trade');
+    else if (ev.kind === 'game_end') for (const p of players) if (!p.is_bot) await notify(g, state, p, 'end');
+  }
+}
+
+// ---------- texts ----------
+function fmtTime(ms: number, tz: string) {
+  const d = new Date(ms), now = new Date();
+  const day = (x: Date) => new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric' }).format(x);
+  const t = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: '2-digit' }).format(d).replace(':00', '');
+  if (day(d) === day(now)) return t;
+  if (day(d) === day(new Date(now.getTime() + 864e5))) return t + ' tomorrow';
+  return t + ' ' + new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long' }).format(d);
+}
+const ord = (n: number) => n + (['th', 'st', 'nd', 'rd'][(n % 100 - 20) % 10] || ['th', 'st', 'nd', 'rd'][n % 100] || 'th');
+async function messageFor(kind: string, state: any, p: any) {
+  const base = await setting('game_url', 'https://civiclearninglab.github.io/closing-bell/remote/');
+  const link = `${base}?p=${p.token}`, tz = state.setup.tz || 'America/Chicago';
+  if (kind === 'turn') return `Closing Bell: It's your turn to roll, ${p.name}. Market day ${state.session} of ${state.setup.days}. Play here: ${link} Reply STOP to opt out.`;
+  if (kind === 'trade') return `Closing Bell: The market has closed and trading is open until ${fmtTime(state.deadline, tz)}. Make your trades: ${link} Reply STOP to opt out.`;
+  if (kind === 'warn') return `Closing Bell: Reminder, ${p.name}, your roll is waiting. The game will roll for you at ${fmtTime(state.deadline, tz)} if you haven't by then. ${link} Reply STOP to opt out.`;
+  const r = state.final, w = r[0], mine = r.findIndex((x: any) => x.i === p.seat);
+  return `Closing Bell: Final bell! ${state.players[w.i].name} won the game with ${E.money(w.v)}. You finished ${ord(mine + 1)} with ${E.money(r[mine].v)}. See the results: ${link} Reply STOP to opt out.`;
+}
+async function notify(g: any, state: any, p: any, kind: string) {
+  if (!p || p.is_bot) return;
+  const body = await messageFor(kind, state, p);
+  const base = { game_id: g.id, player_id: p.id, kind, body };
+  if (!p.phone) return void await sb.from('notifications').insert({ ...base, status: 'no_phone' });
+  const { count } = await sb.from('notifications').select('id', { count: 'exact', head: true }).eq('player_id', p.id).in('status', ['sent', 'queued']);
+  if ((count || 0) >= 20) return void await sb.from('notifications').insert({ ...base, status: 'capped' });
+  const now = Date.now();
+  if (kind !== 'end' && E.inQuiet(now, state.setup)) {
+    return void await sb.from('notifications').insert({ ...base, status: 'queued', send_after: new Date(E.quietEndAfter(now, state.setup)).toISOString() });
+  }
+  const { data: row } = await sb.from('notifications').insert({ ...base, status: 'queued', send_after: new Date().toISOString() }).select().single();
+  await sendRow(row, p.phone);
+}
+async function sendRow(row: any, phone: string) {
+  const enabled = await setting('sms_enabled', false);
+  const sid = Deno.env.get('TWILIO_ACCOUNT_SID'), tok = Deno.env.get('TWILIO_AUTH_TOKEN');
+  const upd = (o: any) => sb.from('notifications').update(o).eq('id', row.id);
+  if (!enabled || !sid || !tok) return void await upd({ status: 'disabled' });
+  const { data: opt } = await sb.from('sms_optins').select('opted_in').eq('phone', phone).maybeSingle();
+  if (!opt?.opted_in) return void await upd({ status: 'not_opted_in' });
+  const from = await setting('sms_from', '+19314653875');
+  try {
+    const res = await fetch(`https://api.twilio.com/2010-04-01/Accounts/${sid}/Messages.json`, {
+      method: 'POST',
+      headers: { Authorization: 'Basic ' + btoa(`${sid}:${tok}`), 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ To: phone, From: String(from), Body: row.body }),
+    });
+    const j = await res.json();
+    if (res.ok) await upd({ status: 'sent', provider_id: j.sid, sent_at: new Date().toISOString() });
+    else await upd({ status: 'failed', error: String(j.message || res.status).slice(0, 300) });
+  } catch (e) { await upd({ status: 'failed', error: String(e).slice(0, 300) }); }
+}
+
+// ---------- actions ----------
+async function create(b: any) {
+  const list = Array.isArray(b.players) ? b.players.slice(0, 6) : [];
+  if (list.length < 2) throw new UserError('A game needs 2 to 6 players');
+  if (!list.some((p: any) => !p.ai)) throw new UserError('At least one human player is needed');
+  const s = b.setup || {};
+  const setup = {
+    cash: [2500, 5000, 10000].includes(+s.cash) ? +s.cash : 5000,
+    rounds: Math.min(5, Math.max(1, +s.rounds || 2)), days: Math.min(12, Math.max(2, +s.days || 6)),
+    turnHours: Math.min(72, Math.max(1, +s.turnHours || 12)), tradeHours: Math.min(96, Math.max(1, +s.tradeHours || 24)),
+    quietStart: s.quiet === false ? null : 22, quietEnd: s.quiet === false ? null : 8,
+    tz: typeof s.tz === 'string' && s.tz.length < 60 ? s.tz : 'America/Chicago',
+  };
+  const players = list.map((p: any, i: number) => ({ name: String(p.name || '').trim().slice(0, 16) || `Player ${i + 1}`, ai: !!p.ai, phone: p.ai ? null : normPhone(p.phone) }));
+  const now = Date.now();
+  const { state, events } = E.createGame(setup, players, now);
+  let g: any = null;
+  for (let i = 0; i < 5 && !g; i++) {
+    const { data, error } = await sb.from('games').insert({ code: code6(), name: String(b.name || 'Closing Bell').slice(0, 60), settings: setup, state, version: 0, status: 'active' }).select().single();
+    if (!error) g = data; else if (!String(error.message).includes('duplicate')) throw error;
+  }
+  const hostSeat = players.findIndex((p: any) => !p.ai);
+  const { data: rows, error: pe } = await sb.from('players').insert(players.map((p: any, i: number) => ({
+    game_id: g.id, seat: i, name: p.name, is_bot: p.ai, is_host: i === hostSeat, phone: p.phone,
+  }))).select('seat,name,is_bot,token,phone');
+  if (pe) throw pe;
+  const { error: ce } = await sb.rpc('server_commit', { p_game_id: g.id, p_expected_version: 0, p_state: state, p_events: events, p_current_seat: null, p_status: 'active' });
+  if (ce) throw ce;
+  return {
+    code: g.code, host_token: g.host_token,
+    players: rows!.sort((a: any, b: any) => a.seat - b.seat).map((r: any) => ({ seat: r.seat, name: r.name, ai: r.is_bot, token: r.is_bot ? null : r.token, has_phone: !!r.phone })),
+  };
+}
+
+async function tick() {
+  const { data: games } = await sb.from('games').select('id,state,version').eq('status', 'active').limit(200);
+  let moved = 0;
+  for (const g of games || []) {
+    const now = Date.now();
+    const adv = E.advance(g.state, now);
+    if (adv.events.length) { await mutate(g.id, s => ({ state: s, events: [] })).catch(() => {}); moved++; continue; }
+    if (E.needsWarning(g.state, now)) {
+      const st = { ...g.state, warned: true };
+      const { data } = await sb.rpc('server_commit', { p_game_id: g.id, p_expected_version: g.version, p_state: st, p_events: [], p_current_seat: st.turn, p_status: 'active' });
+      if (data?.ok) { const ps = await loadPlayers(g.id); await notify(g, st, ps[st.turn], 'warn'); }
+    }
+  }
+  // queued texts whose quiet hours have ended
+  const { data: q } = await sb.from('notifications').select('*, players(phone)').eq('status', 'queued').lte('send_after', new Date().toISOString()).limit(50);
+  for (const row of q || []) await sendRow(row, row.players?.phone);
+  return { games: games?.length || 0, moved, texts: q?.length || 0 };
+}
+
+Deno.serve(async req => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+  try {
+    const b = await req.json().catch(() => ({}));
+    switch (b.action) {
+      case 'create': return json(await create(b));
+      case 'roll': {
+        const me = await loadByToken(b.token);
+        const taunt = typeof b.taunt === 'string' ? b.taunt.trim().slice(0, 140) || null : null;
+        const r = await mutate(me.game_id, (s, now) => E.roll(s, me.seat, { now, taunt }));
+        return json({ ok: true, version: r.version });
+      }
+      case 'trade': {
+        const me = await loadByToken(b.token);
+        const r = await mutate(me.game_id, s => ({ state: E.trade(s, me.seat, String(b.k), Math.trunc(+b.q)), events: [] }));
+        return json({ ok: true, version: r.version, me: r.state.players[me.seat] });
+      }
+      case 'done': {
+        const me = await loadByToken(b.token);
+        const r = await mutate(me.game_id, (s, now) => E.finishTrading(s, me.seat, now));
+        return json({ ok: true, version: r.version });
+      }
+      case 'tick': return json(await tick());
+      default: return json({ error: 'Unknown action' }, 400);
+    }
+  } catch (e) {
+    if (e instanceof UserError || (e instanceof Error && /turn|Trading|rolling|cash|shares|seat|Bad trade/.test(e.message))) return json({ error: e.message }, 400);
+    console.error(e);
+    return json({ error: 'Something went wrong on the server.' }, 500);
+  }
+});
