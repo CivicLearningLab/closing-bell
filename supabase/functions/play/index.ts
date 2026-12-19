@@ -182,19 +182,19 @@ async function create(b: any, extra: any = {}) {
   });
   const now = Date.now();
   const { state, events } = E.createGame(setup, players, now);
+  const hostSeat = extra.hostSeat != null && !players[extra.hostSeat]?.ai ? extra.hostSeat : players.findIndex((p: any) => !p.ai);
+  // Invitations: other people get a text (or use their link) to join or pass. The game starts when everyone answers or the window ends.
+  const invite = !!b.invite && players.filter((p: any, i: number) => !p.ai && i !== hostSeat).length > 0;
   let g: any = null;
   for (let i = 0; i < 5 && !g; i++) {
     const id = crypto.randomUUID();
-    const { data, error } = await sb.from('games').insert({ id, code: code6(), name: String(b.name || 'Closing Bell').slice(0, 60), settings: setup, state, version: 0, status: 'active', family_id: family || id, family_name: family ? null : (typeof b.family_name === 'string' ? b.family_name.trim().slice(0, 40) || null : null), rematch_of: extra.rematch_of || null }).select().single();
+    const { data, error } = await sb.from('games').insert({ id, code: code6(), name: String(b.name || 'Closing Bell').slice(0, 60), settings: setup, state, version: 0, status: invite ? 'lobby' : 'active', family_id: family || id, family_name: family ? null : (typeof b.family_name === 'string' ? b.family_name.trim().slice(0, 40) || null : null), rematch_of: extra.rematch_of || null }).select().single();
     if (!error) g = data; else if (String(error.message).includes('games_rematch_uniq')) throw new Error('REMATCH_EXISTS'); else if (!String(error.message).includes('duplicate')) throw error;
   }
-  const hostSeat = extra.hostSeat != null && !players[extra.hostSeat]?.ai ? extra.hostSeat : players.findIndex((p: any) => !p.ai);
   const { data: rows, error: pe } = await sb.from('players').insert(players.map((p: any, i: number) => ({
     game_id: g.id, seat: i, name: p.name, is_bot: p.ai, is_host: i === hostSeat, phone: p.phone,
   }))).select('seat,name,is_bot,token,phone');
   if (pe) throw pe;
-  // Invitations: other people get a text (or use their link) to join or pass. The game starts when everyone answers or the window ends.
-  const invite = !!b.invite && players.filter((p: any, i: number) => !p.ai && i !== hostSeat).length > 0;
   if (invite) {
     const dl = E.deadlineFrom(now, Math.min(24, Math.max(0.5, +b.inviteHours || 2)), setup);
     const lobbyState = { ...state, hostSeat, inviteDeadline: dl };
@@ -245,7 +245,7 @@ async function maybeStart(gameId: string, force: boolean) {
   const { state, events } = E.createGame(g.settings, inn.map((p: any) => ({ name: p.name, ai: p.is_bot })), now);
   if (out.length) events.unshift({ kind: 'announce', payload: { text: `${out.map((p: any) => p.name).join(', ')} ${out.length === 1 ? 'is' : 'are'} sitting this one out.` } });
   const { data, error } = await sb.rpc('server_commit', { p_game_id: g.id, p_expected_version: g.version, p_state: state, p_events: events, p_current_seat: null, p_status: 'active' });
-  if (error || !data?.ok) { console.error('start failed', error || data); return false; }
+  if (error || !data?.ok) { console.error('start failed', error || data); await sb.from('games').update({ status: 'lobby' }).eq('id', g.id); return false; }
   const fresh = await loadPlayers(g.id);
   for (const p of fresh) if (!p.is_bot && p.rsvp === 'yes' && !p.is_host) await notify(g, state, p, 'start');
   return true;
