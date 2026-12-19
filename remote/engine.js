@@ -33,7 +33,11 @@ export function inQuiet(ms, st) {
   if (a == null || b == null || a === b) return false;
   return a > b ? (h >= a || h < b) : (h >= a && h < b);
 }
-export function quietEndAfter(ms, st) { let t = ms; for (let i = 0; i < 24 * 4 && inQuiet(t, st); i++) t += 15 * 60e3; return t; }
+export function quietEndAfter(ms, st) {
+  if (!inQuiet(ms, st)) return ms;
+  let t = ms; for (let i = 0; i < 24 * 4 && inQuiet(t, st); i++) t += 15 * 60e3;
+  const d = new Date(t); return t - d.getUTCMinutes() * 60e3 - d.getUTCSeconds() * 1e3 - d.getUTCMilliseconds(); // snap to the hour quiet time ends
+}
 export function deadlineFrom(now, hours, st) { return quietEndAfter(now + hours * HOUR, st); }
 
 // ---------- setup ----------

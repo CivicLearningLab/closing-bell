@@ -247,6 +247,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .picker input{min-height:36px}
 .picker form button{min-height:36px}
 .chatbtn{position:fixed;right:16px;bottom:16px;z-index:40;box-shadow:0 6px 18px rgba(0,0,0,.5);background:var(--brass);color:#24130a;font-weight:700;border-color:var(--brass2)}
+.chatbtn:hover:not(:disabled){background:var(--brass2)}
 .chat{position:fixed;right:16px;bottom:72px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:min(520px,70vh);display:flex;flex-direction:column;padding:12px}
 .chat h2{font-size:24px;color:var(--brass2)}
 .chat ol{list-style:none;margin:8px 0;padding:0;overflow:auto;flex:1;font-size:15px}
@@ -621,10 +622,12 @@ async function replay(list, intro) {
   if (!show.some(e => e.kind === 'roll')) return;
   replaying = true; fast = false;
   $('replaybar').hidden = !intro; $('replayText').innerHTML = `<b>Catching you up:</b> ${show.filter(e => e.kind === 'roll').length} roll${show.filter(e => e.kind === 'roll').length === 1 ? '' : 's'} since you were here`;
+  if (innerWidth < 900) document.querySelector('.boardbox').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
   const firstRoll = show.find(e => e.kind === 'roll');
   const idx = show.indexOf(firstRoll);
   for (const ev of show.slice(idx)) await animateEvent(ev);
   fast = false; replaying = false; $('replaybar').hidden = true;
+  if (innerWidth < 900) $('rollArea').closest('.side').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
 }
 $('skipBtn').addEventListener('click', () => { fast = true; });
 
