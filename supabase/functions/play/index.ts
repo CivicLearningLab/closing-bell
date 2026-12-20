@@ -3,7 +3,7 @@
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
-import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/7253c3c17d632294aef7b536b2f9b8b10d62b8e1/remote/engine.js';
+import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/f430096d793f58e23c96ae0a015bc0ffe7323286/remote/engine.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = {
@@ -179,7 +179,7 @@ async function create(b: any, extra: any = {}) {
     mood: ['balanced', 'bull', 'volatile', 'dividends'].includes(s.mood) ? s.mood : 'balanced',
     cash: [2500, 5000, 10000].includes(+s.cash) ? +s.cash : 5000,
     rounds: [1, 2, 3, 5, 10, 15].includes(+s.rounds) ? +s.rounds : 2, days: Math.min(12, Math.max(2, +s.days || 6)),
-    turnHours: Math.min(24, Math.max(1 / 12, +s.turnHours || 2)), tradeHours: Math.min(48, Math.max(0.5, +s.tradeHours || 8)),
+    turnHours: Math.min(24, Math.max(0.05, +s.turnHours || 2)), tradeHours: Math.min(48, Math.max(1 / 6 - 1e-6, +s.tradeHours || 8)),
     quietStart: s.quiet === false ? null : 22, quietEnd: s.quiet === false ? null : 8, allUS: s.quiet !== false,
     tz: typeof s.tz === 'string' && s.tz.length < 60 ? s.tz : 'America/Chicago',
     shorts: !!s.shorts,
@@ -454,6 +454,11 @@ Deno.serve(async req => {
         const r = await mutate(me.game_id, s => ({ state: E.setAutoRoll(s, me.seat, !!b.on), events: [] }));
         return json({ ok: true, version: r.version });
       }
+      case 'split_choice': {   // after a split: keep doubled shares, or take $1.00 a share in cash for half or all of them
+        const me = await loadByToken(b.token);
+        const r = await mutate(me.game_id, s => ({ state: E.splitChoice(s, me.seat, String(b.k), String(b.choice)), events: [] }));
+        return json({ ok: true, version: r.version });
+      }
       case 'rematch': return json(await rematch(b));
       case 'rsvp': return json(await rsvp(b));
       case 'remind': {   // host re-sends an invite to someone who hasn't answered (10+ minutes after the invite, once per person)
@@ -500,7 +505,7 @@ Deno.serve(async req => {
       default: return json({ error: 'Unknown action' }, 400);
     }
   } catch (e) {
-    if (e instanceof UserError || (e instanceof Error && /turn|Trading|rolling|cash|shares|seat|Bad trade|Short|short/.test(e.message))) return json({ error: e.message }, 400);
+    if (e instanceof UserError || (e instanceof Error && /turn|Trading|rolling|cash|shares|seat|Bad trade|Short|short|split|choice/.test(e.message))) return json({ error: e.message }, 400);
     console.error(e);
     return json({ error: 'Something went wrong on the server.' }, 500);
   }
