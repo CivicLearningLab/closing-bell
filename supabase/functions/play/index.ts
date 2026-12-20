@@ -3,7 +3,7 @@
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
-import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/ea4650f6c9e8ce7cf41a3fd036a7098bfbb10f1f/remote/engine.js';
+import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/6507c166b45b5c9e016fda3b9ffb28f50714a76d/remote/engine.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = {
@@ -445,6 +445,12 @@ Deno.serve(async req => {
       case 'short': {
         const me = await loadByToken(b.token);
         const r = await mutate(me.game_id, s => ({ state: E.short(s, me.seat, String(b.k), Math.trunc(+b.q)), events: [] }));
+        return json({ ok: true, version: r.version });
+      }
+      case 'auto_roll': {   // the player chooses to have the game roll for them (or not)
+        const me = await loadByToken(b.token);
+        if (me.is_bot) throw new UserError('Not your seat');
+        const r = await mutate(me.game_id, s => ({ state: E.setAutoRoll(s, me.seat, !!b.on), events: [] }));
         return json({ ok: true, version: r.version });
       }
       case 'rematch': return json(await rematch(b));
