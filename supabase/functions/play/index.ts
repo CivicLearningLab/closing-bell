@@ -3,7 +3,7 @@
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
-import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/a85a7b6a6c3d6659493c20f0ca9459861437adff/remote/engine.js';
+import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/7253c3c17d632294aef7b536b2f9b8b10d62b8e1/remote/engine.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = {
