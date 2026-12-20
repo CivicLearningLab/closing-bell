@@ -938,7 +938,7 @@ async function animateEvent(ev) {
     if (p.snap) V = { price: { ...p.snap.price }, last: {}, players: p.snap.players.map(x => ({ cash: x.cash, h: { ...x.h }, sh: { ...(x.sh || {}) }, se: { ...(x.se || {}) } })) };
     drawBoard(); renderSeats();
     $('rollArea').hidden = false; $('tradeArea').hidden = true; $('endArea').hidden = true;
-    $('rollTitle').textContent = `${name} rolls`; $('rollCtl').innerHTML = ''; $('rollSub').textContent = p.auto ? (S.players[p.seat]?.autoRoll ? 'Rolled automatically (they chose "roll for me")' : 'Auto-roll: the turn timer ran out') : '';
+    $('rollTitle').textContent = `${name} rolls`; $('rollCtl').innerHTML = ''; $('rollSub').textContent = p.auto ? (p.auto === 'chose' || (p.auto === true && S.players[p.seat]?.autoRoll) ? `${name} has "Roll for me" turned on, so the game rolled for them.` : 'Auto-roll: the turn timer ran out') : '';
     $('res').textContent = ''; $('res').className = 'res';
     if (ev.taunt) bubble(`<i>${esc(name)}:</i> ${esc(ev.taunt)}`, 'taunt');
     if (!fast) SFX.play('dice');

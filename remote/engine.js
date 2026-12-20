@@ -259,7 +259,7 @@ function doRoll(s, events, now, rng, auto, taunt) {
   }
   const leaderAfter = standings(s)[0].i;
   ev.leaderNew = leaderAfter !== leaderBefore && s.session > 0;
-  ev.msg = msg; ev.text = `${p.name}${auto ? ' (auto-roll)' : ''} rolled ${c.n} · ${ACT[a]} · ${m}¢. ${msg}`;
+  ev.msg = msg; ev.text = `${p.name}${auto === 'chose' ? ' (roll for me)' : auto ? ' (auto-roll)' : ''} rolled ${c.n} · ${ACT[a]} · ${m}¢. ${msg}`;
   s.lastRoll = { seat: i, faces, text: `${p.name}: ${msg}`, type: ev.type };
   events.push({ kind: 'roll', player_seat: i, taunt: taunt ? String(taunt).slice(0, 140) : null, payload: ev });
   // announcements
@@ -329,7 +329,7 @@ export function advance(s0, now = Date.now(), rng = Math.random) {
     if (s.phase === 'roll') {
       const p = s.players[s.turn];
       if (p.ai) { doRoll(s, events, now, rng, false, rng() < 0.2 ? botTaunt(s, rng) : null); continue; }
-      if (p.autoRoll) { doRoll(s, events, now, rng, true, null); continue; }
+      if (p.autoRoll) { doRoll(s, events, now, rng, 'chose', null); continue; }   // 'chose' = they turned on "roll for me" (not a timeout)
       if (s.deadline && now >= s.deadline) { if (s.setup.autoRoll) doRoll(s, events, now, rng, true, null); else skipTurn(s, events, now, rng); continue; }
     } else if (s.phase === 'trade') {
       if (s.players.every(q => q.done) || (s.deadline && now >= s.deadline)) {
