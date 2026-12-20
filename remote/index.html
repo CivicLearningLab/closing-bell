@@ -631,7 +631,7 @@ async function renderMine() {
 }
 // Co-hosts: the owner gives trusted people their own private link. Their games use the people list but send only invite / start texts.
 async function renderCohosts() {
-  const box = $('cohostBox'); if (!box) return; box.dataset.done = '1';
+  const box = $('cohostBox'); if (!box) return; box.dataset.done = String(HOSTROLE);   // re-render once the private key's role is known
   const row = $('turnTextsRow'); if (row) row.hidden = HOSTROLE !== 'owner';
   if (HOSTROLE === 'cohost') { box.innerHTML = '<p class="note" style="margin:8px 0">You can host with the signed-up list. Your games send the invite and "game started" texts only, so players check the game page for their turns.</p>'; return; }
   if (HOSTROLE !== 'owner') { box.innerHTML = ''; return; }
@@ -659,7 +659,7 @@ document.addEventListener('click', async e => {
   if (cp) { e.preventDefault(); navigator.clipboard?.writeText(cp.dataset.copyco).then(() => toast('Copied.'), () => toast('Select the link and copy it.')); }
 });
 function renderSetup() {
-  if (!$('cohostBox')?.dataset.done) renderCohosts();
+  if ($('cohostBox') && $('cohostBox').dataset.done !== String(HOSTROLE)) renderCohosts();
   $('np').innerHTML = [2,3,4,5,6,7,8,9,10].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
   const ppl = store.get('cb_people', []), used = new Set(setup.seats.slice(0, setup.np).map(x => x.name.trim().toLowerCase()));
   if (PEOPLE) return renderSetupPeople();
