@@ -67,6 +67,7 @@ main{padding:18px 0 96px}
 label{display:block;font-size:14px;color:var(--mute);margin-bottom:5px;font-weight:600}
 .opts label{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 label.chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);margin:0 0 16px;min-height:44px;cursor:pointer}
+.autop label.chk{margin:0}.autop .sub{margin:4px 0 0}
 label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:var(--brass);margin:0}
 .how{margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 .how div{background:var(--deep);border-radius:12px;padding:12px 14px;font-size:15px;color:var(--mute)}
@@ -369,6 +370,7 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
    </div>
    <div class="panel" id="tradeArea" hidden></div>
    <div class="panel" id="endArea" hidden></div>
+   <div class="panel autop" id="autoArea" hidden><label class="chk"><input type="checkbox" id="autoRollMe"> 🎲 Roll for me automatically</label><p class="sub" id="autoSub"></p></div>
   </div>
   <div class="panel log"><h2>Market log</h2><ol id="log"></ol></div>
   <div class="panel fampanel" id="famPanel"></div>
@@ -447,6 +449,13 @@ document.addEventListener('click', async e => {
       else { await play('replace_seat', { host_token: host, seat, ...args }); toast('Invite sent.'); }
       showLinks(host); } catch (err) { toast(err.message); go.disabled = false; }
   }
+});
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'autoRollMe' || !TOKEN) return;
+  const on = e.target.checked; e.target.disabled = true;
+  try { await play('auto_roll', { token: TOKEN, on }); toast(on ? "Got it. The game will roll for you." : "Okay, you'll roll your own turns again."); await sync(true); }
+  catch (err) { toast(err.message); e.target.checked = !on; }
+  e.target.disabled = false;
 });
 document.addEventListener('click', e => { if (e.target.id === 'renameBtn') { const f = $('renameForm'); f.hidden = !f.hidden; if (!f.hidden) $('renameIn').select(); } });
 document.addEventListener('submit', async e => {
@@ -928,7 +937,7 @@ async function animateEvent(ev) {
     if (p.snap) V = { price: { ...p.snap.price }, last: {}, players: p.snap.players.map(x => ({ cash: x.cash, h: { ...x.h }, sh: { ...(x.sh || {}) }, se: { ...(x.se || {}) } })) };
     drawBoard(); renderSeats();
     $('rollArea').hidden = false; $('tradeArea').hidden = true; $('endArea').hidden = true;
-    $('rollTitle').textContent = `${name} rolls`; $('rollCtl').innerHTML = ''; $('rollSub').textContent = p.auto ? 'Auto-roll: the turn timer ran out' : '';
+    $('rollTitle').textContent = `${name} rolls`; $('rollCtl').innerHTML = ''; $('rollSub').textContent = p.auto ? (S.players[p.seat]?.autoRoll ? 'Rolled automatically (they chose "roll for me")' : 'Auto-roll: the turn timer ran out') : '';
     $('res').textContent = ''; $('res').className = 'res';
     if (ev.taunt) bubble(`<i>${esc(name)}:</i> ${esc(ev.taunt)}`, 'taunt');
     if (!fast) SFX.play('dice');
@@ -1085,6 +1094,10 @@ function render() {
   if (S.phase === 'roll') renderRoll();
   if (S.phase === 'trade') renderTrade();
   if (S.phase === 'end') renderEnd();
+  // "Roll for me": the game rolls on this player's turns right away; they still trade
+  const canAuto = G.status === 'active' && S.phase !== 'end' && me && !me.ai;
+  $('autoArea').hidden = !canAuto;
+  if (canAuto) { $('autoRollMe').checked = !!me.autoRoll; $('autoSub').textContent = me.autoRoll ? "The game rolls for you as soon as it's your turn, and you won't get turn texts. You still pick your stocks when trading opens." : "Turn this on if you'd rather not wait around to roll. You'll still trade."; }
   renderNews(); renderLog(); renderChat();
   $('famPanel').hidden = S.phase === 'end';
 }
@@ -1102,7 +1115,7 @@ function renderRoll() {
       <button class="big" id="rollBtn" ${busy ? 'disabled' : ''}>${busy ? 'Dice are rolling…' : `${esc(p.name)}, roll the dice`}</button>`;
     $('rollSub').textContent = S.deadline ? (S.setup.autoRoll ? `Roll by ${when(S.deadline)}, or the game rolls for you.` : `Roll by ${when(S.deadline)}, or your turn is skipped (no penalty).`) : '';
   } else {
-    $('rollCtl').innerHTML = `<div class="wait"><p>Waiting on</p><p class="who">${esc(p.name)}${p.ai ? ' (computer)' : ''}</p></div>`;
+    $('rollCtl').innerHTML = `<div class="wait"><p>Waiting on</p><p class="who">${esc(p.name)}${p.ai ? ' (computer)' : p.autoRoll ? ' (rolls automatically)' : ''}</p></div>`;
     $('rollSub').textContent = G.status !== 'active' ? '' : S.deadline ? `${S.setup.autoRoll ? 'The game rolls for them' : 'Their turn is skipped'} at ${when(S.deadline)} if they haven't rolled. You can close this page. Come back anytime and the game will catch you up.` : '';
   }
 }
