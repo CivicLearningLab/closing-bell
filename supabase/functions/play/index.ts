@@ -209,6 +209,9 @@ async function create(b: any, extra: any = {}) {
   } else {
     const { error: ce } = await sb.rpc('server_commit', { p_game_id: g.id, p_expected_version: 0, p_state: state, p_events: events, p_current_seat: null, p_status: 'active' });
     if (ce) throw ce;
+    // no invites: tell everyone (but the host) that the game has started and to pick their stocks
+    const ps = await loadPlayers(g.id);
+    for (const p of ps) if (!p.is_bot && !p.is_host) await notify(g, state, p, 'start');
   }
   return { status: invite ? 'lobby' : 'active',
     code: g.code, host_token: g.host_token,
