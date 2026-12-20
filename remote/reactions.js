@@ -243,6 +243,7 @@ export const ANNOUNCE = {
  split: ['{stock} splits! Every holder\'s shares double.', 'Ding ding! {stock} hits $2.00 and splits.', '{stock} splits. Double shares for its fans!'],
  crash: ['{stock} crashes to zero. Holders lose every share.', 'Disaster! {stock} hits $0 and wipes out its holders.', '{stock} has crashed. It relists at $1.00.'],
  big_div: ['Big payday: {name} collects {amount} from {stock}!', '{name} pockets {amount} in {stock} dividends!', 'Cha-ching! {amount} to {name} from {stock}.'],
+ chose: ['{name} has "Roll for me" turned on, so the game rolled for them.', 'The game rolled for {name}, who chose "Roll for me".'],
  auto: ['The clock ran out, so the game rolled for {name}.', 'Time\'s up! Auto-roll for {name}.', '{name}\'s turn timer expired. The dice rolled themselves.'],
  day_open: ['Market day {day} is open. Ring the bell!', 'The bell rings: market day {day} begins.', 'Market day {day}. Dice ready!'],
  trade_open: ['The market closes. Trading is open.', 'Closing bell! The trading desk is open.', 'That\'s the close. Time to trade.'],
