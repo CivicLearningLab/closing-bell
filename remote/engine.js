@@ -207,12 +207,12 @@ function closeMarket(s, events, now, rng) {
   events.push({ kind: 'day_open', payload: { session: s.session, text: pick(ANNOUNCE.day_open, { day: s.session }, rng) } });
   startTurn(s, events, now);
 }
-export const AUTO_PACE = 12000;   // milliseconds between "roll for me" rolls
+export const AUTO_PACE = 5000;   // milliseconds between "roll for me" rolls
 function startTurn(s, events, now) {
   const p = s.players[s.turn];
   s.warned = false;
   if (p.ai) { s.deadline = null; return; }   // computers roll right away
-  if (p.autoRoll) { s.deadline = now + AUTO_PACE; return; }   // "roll for me": a short pause first, so everyone can follow along
+  if (p.autoRoll) { s.deadline = now + (s.setup.autoPace ?? AUTO_PACE); return; }   // "roll for me": a short pause first, so everyone can follow along
   s.deadline = deadlineFrom(now, s.setup.turnHours, s.setup);
   events.push({ kind: 'turn', player_seat: s.turn, payload: { seat: s.turn, session: s.session, deadline: s.deadline } });
 }
@@ -356,7 +356,7 @@ export function advance(s0, now = Date.now(), rng = Math.random) {
         if (now < s.deadline) break;
         const t = s.deadline;
         doRoll(s, events, now, rng, 'chose', null);
-        if (s.phase === 'roll' && s.players[s.turn].autoRoll && !s.players[s.turn].ai) s.deadline = Math.min(s.deadline, t + AUTO_PACE);   // catch up if nobody checked in for a while
+        if (s.phase === 'roll' && s.players[s.turn].autoRoll && !s.players[s.turn].ai) s.deadline = Math.min(s.deadline, t + (s.setup.autoPace ?? AUTO_PACE));   // catch up if nobody checked in for a while
         continue;
       }
       if (s.deadline && now >= s.deadline) { if (s.setup.autoRoll) doRoll(s, events, now, rng, true, null); else skipTurn(s, events, now, rng); continue; }
