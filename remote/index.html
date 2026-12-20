@@ -35,7 +35,9 @@ header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;let
 #status{color:var(--mute)}
 .hdr{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .homelink{display:inline-grid;place-items:center;border:1px solid var(--line);background:#3a2415;color:var(--ink);text-decoration:none}
-.homelink[hidden],#renameForm[hidden]{display:none}
+.homelink[hidden],#renameForm[hidden],.swapf[hidden]{display:none}
+.swapctl{display:flex;gap:6px;margin-top:6px}.swapctl button{font-size:13px;min-height:30px;padding:0 10px}
+.swapf{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.swapf input,.swapf select{flex:1 1 120px;min-height:34px}.swapf button{min-height:34px;padding:0 12px}
 #gameTitle{display:block;font-size:.5em;color:var(--mute);font-weight:600;letter-spacing:.02em}
 #gameTitle:empty{display:none}
 .sndbtn{min-height:34px;padding:0 12px;font-size:14px;border-radius:17px;margin-left:10px}
@@ -413,6 +415,34 @@ document.addEventListener('click', async e => {
   try { const x = await play('remind', { host_token: host, seat: +r.dataset.remind }); toast(x.status === 'sent' ? 'Reminder sent.' : x.status === 'queued' ? 'Reminder queued until quiet hours end.' : x.status === 'skipped_live' ? "They're on the game page right now, so no text was needed." : x.status === 'not_opted_in' ? "They haven't signed up for texts, so no text went out. Send them their link instead." : x.status === 'capped' ? 'They hit the text limit for this game.' : 'The reminder could not be texted.'); showLinks(host); }
   catch (err) { toast(err.message); r.disabled = false; r.textContent = 'Send reminder'; }
 });
+document.addEventListener('click', async e => {
+  const host = new URLSearchParams(location.search).get('h');
+  const k = e.target.closest('[data-kick]');
+  if (k) {
+    if (!k.dataset.armed) { k.dataset.armed = '1'; k.textContent = 'Tap again to remove'; return; }
+    k.disabled = true;
+    try { await play('replace_seat', { host_token: host, seat: +k.dataset.kick, remove: true }); showLinks(host); } catch (err) { toast(err.message); k.disabled = false; }
+    return;
+  }
+  const sw = e.target.closest('[data-swap]');
+  if (sw) {
+    const f = $('swapf-' + sw.dataset.swap); f.hidden = !f.hidden; if (f.hidden) return;
+    await loadPeople();
+    const inGame = new Set([...document.querySelectorAll('.links .who')].map(x => x.firstChild?.textContent?.trim().toLowerCase()));
+    const opts = (PEOPLE || []).filter(x => x.name && !inGame.has(x.name.toLowerCase()));
+    f.innerHTML = PEOPLE ? `<select id="swapPick-${sw.dataset.swap}" aria-label="New player"><option value="">Choose someone…</option>${opts.map(x => `<option value="${esc(x.pid)}">${esc(x.name)} (···${esc(x.last4)})</option>`).join('')}</select><button class="big" style="width:auto" data-swapgo="${sw.dataset.swap}">Invite</button>`
+      : `<input id="swapName-${sw.dataset.swap}" maxlength="16" placeholder="Name" autocomplete="off"><input id="swapPhone-${sw.dataset.swap}" placeholder="Mobile (optional)" inputmode="tel" autocomplete="off"><button class="big" style="width:auto" data-swapgo="${sw.dataset.swap}">Invite</button>`;
+    return;
+  }
+  const go = e.target.closest('[data-swapgo]');
+  if (go) {
+    const seat = +go.dataset.swapgo, pick = $('swapPick-' + seat);
+    const args = pick ? { pid: pick.value, host_key: store.get('cb_hostkey', '') } : { name: $('swapName-' + seat).value, phone: $('swapPhone-' + seat).value };
+    if (pick && !pick.value) return toast('Choose someone first.');
+    go.disabled = true;
+    try { await play('replace_seat', { host_token: host, seat, ...args }); toast('Invite sent.'); showLinks(host); } catch (err) { toast(err.message); go.disabled = false; }
+  }
+});
 document.addEventListener('click', e => { if (e.target.id === 'renameBtn') { const f = $('renameForm'); f.hidden = !f.hidden; if (!f.hidden) $('renameIn').select(); } });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'renameForm') return; e.preventDefault();
@@ -481,7 +511,8 @@ function when(ms) {
    ================================================================= */
 const setup = { np: 3, seats: [
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: 'Ada', ai: true, phone: '' },
-  { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }],
+  { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' },
+  { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }],
   cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, mood: 'balanced', shorts: false, family: null, invite: true };
 
 /* ---------- the host's opted-in people list (unlocked by a private link on the host's own devices) ---------- */
@@ -535,7 +566,7 @@ function famBox() {
    ${setup.family ? '' : `<div><label for="famName">Name the new leaderboard</label><input id="famName" maxlength="40" placeholder="For example: The Atkinson Family" value="${esc(setup.famName || '')}" autocomplete="off"></div>`}</div>`;
 }
 function renderSetupPeople() {
-  $('np').innerHTML = [2,3,4,5,6].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
+  $('np').innerHTML = [2,3,4,5,6,7,8,9,10].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
   const picked = setup.seats.slice(0, setup.np).map(s => !s.ai && s.pid).filter(Boolean);
   $('people').innerHTML = `<p class="note" style="margin:10px 0 6px">Human seats list everyone who has signed up for turn texts (${PEOPLE.length}). To add someone new, have them text <b>JOIN</b> to <b>(931) 465-3875</b> or use the <a href="../sms.html#signup" style="color:var(--brass2)">sign-up page</a>, then tap <button class="linkbtn" data-act="refreshPeople">Refresh the list</button>.</p>
    ${PEOPLE.some(x => !x.name) ? `<details class="names"><summary>Give names to people who signed up by text (${PEOPLE.filter(x => !x.name).length})</summary>${PEOPLE.filter(x => !x.name).map(x => `<form class="nameit" data-pid="${x.pid}"><span>···${esc(x.last4)}</span><input maxlength="16" placeholder="Their name" aria-label="Name for the number ending ${esc(x.last4)}"><button>Save</button></form>`).join('')}</details>` : ''}`;
@@ -568,7 +599,7 @@ async function renderMine() {
     `<li><a href="${g.me ? `?p=${esc(g.me)}` : `?h=${esc(g.host)}`}">${esc(g.name)}</a> <small>· started ${new Date(g.at).toLocaleDateString()}${tag(d)} · <a href="?h=${esc(g.host)}" style="color:var(--brass2)">host page</a></small><button data-forget="${esc(g.host)}" aria-label="Remove ${esc(g.name)} from this list">Remove</button></li>`).join('')}</ul>` : '';
 }
 function renderSetup() {
-  $('np').innerHTML = [2,3,4,5,6].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
+  $('np').innerHTML = [2,3,4,5,6,7,8,9,10].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
   const ppl = store.get('cb_people', []), used = new Set(setup.seats.slice(0, setup.np).map(x => x.name.trim().toLowerCase()));
   if (PEOPLE) return renderSetupPeople();
   $('people').innerHTML = ppl.length ? `<p class="note" style="margin:10px 0 6px"><b>Your people</b> (saved on this device only). Tap a name to put them in the next open seat.</p>
@@ -590,8 +621,8 @@ $('home').addEventListener('click', async e => {
     const x = store.get('cb_people', [])[+pb.dataset.person]; if (!x) return;
     if (setup.seats.slice(0, setup.np).some(s => s.name.trim().toLowerCase() === x.name.toLowerCase())) return;
     let i = setup.seats.slice(0, setup.np).findIndex((s, k) => k > 0 && !s.name.trim());
-    if (i < 0 && setup.np < 6) { i = setup.np; setup.np++; }
-    if (i < 0) { $('homeErr').innerHTML = '<div class="err">All 6 seats are full. Clear a seat name first.</div>'; return; }
+    if (i < 0 && setup.np < 10) { i = setup.np; setup.np++; }
+    if (i < 0) { $('homeErr').innerHTML = '<div class="err">All 10 seats are full. Clear a seat name first.</div>'; return; }
     setup.seats[i] = { name: x.name, ai: false, phone: x.phone || '' }; renderSetup(); return;
   }
   const fp = e.target.closest('[data-forgetp]'); if (fp) { const l = store.get('cb_people', []); l.splice(+fp.dataset.forgetp, 1); store.set('cb_people', l); renderSetup(); return; }
@@ -637,7 +668,7 @@ async function createGame(btn) {
   if (bad >= 0) { $('homeErr').innerHTML = `<div class="err">Seat ${bad + 1}'s phone number looks incomplete. Use 10 digits, or leave it blank.</div>`; return; }
   btn.disabled = true; btn.textContent = 'Creating…'; $('homeErr').innerHTML = '';
   try {
-    const names = seats.map((s, i) => s.name.trim() || (s.ai ? ['Ada','Bix','Cleo','Dash','Ezra','Finn'][i] : `Player ${i + 1}`));
+    const names = seats.map((s, i) => s.name.trim() || (s.ai ? ['Ada','Bix','Cleo','Dash','Ezra','Finn','Gus','Hazel','Ivy','Jack'][i] : `Player ${i + 1}`));
     const gameTitle = (setup.gameName || '').trim().slice(0, 40) || `${names[0]}'s game`;
     const r = await play('create', {
       name: gameTitle, family_host: setup.family || null, family_name: setup.family ? null : (setup.famName || '').trim() || null,
@@ -669,7 +700,7 @@ async function showLinks(host) {
    <p class="lead">Game code <b>${esc(d.code)}</b> · ${({ active: 'in progress', finished: 'finished', abandoned: 'ended early', lobby: `waiting for replies until ${when(new Date(d.invite_deadline).getTime())}` })[d.status] || esc(d.status)}. Send each person <b>their own</b> link: whoever opens a link plays that seat. Bookmark this page to get back to these links.</p>
    ${d.sms_enabled ? '' : '<p class="note">Automatic turn texts aren\'t switched on yet (waiting for carrier approval). Until then, the game doesn\'t text anyone, so tap <b>Text link</b> to send each link from your phone.</p>'}
    <ul class="links">${d.players.map(p => p.is_bot ? `<li class="bot">${esc(p.name)} · computer player</li>` : `<li>
-     <span class="who">${esc(p.name)}${p === first ? '<span class="you">you</span>' : ''}${p.phone_last4 ? (p.joined ? '<span class="pill ok">texts on</span>' : '<span class="pill wait">needs to text JOIN</span>') : ''}${p === first ? '' : ({ pending: `<span class="pill wait">invited, no reply yet</span>${d.status === 'lobby' && p.phone_last4 ? (p.reminded ? '<span class="pill">reminder sent</span>' : Date.now() - new Date(d.created_at).getTime() >= 10 * 60e3 ? `<button data-remind="${p.seat}" style="font-size:13px;min-height:30px;padding:0 10px;margin-left:6px">Send reminder</button>` : '<span class="pill">reminder available 10 min after invite</span>') : ''}`, yes: d.status === 'lobby' ? '<span class="pill ok">joined</span>' : '', no: '<span class="pill">passed</span>', expired: '<span class="pill">didn\'t answer</span>' })[p.rsvp] || ''}<small>${esc(link(p.token))}</small></span>
+     <span class="who">${esc(p.name)}${p === first ? '<span class="you">you</span>' : ''}${p.phone_last4 ? (p.joined ? '<span class="pill ok">texts on</span>' : '<span class="pill wait">needs to text JOIN</span>') : ''}${p === first ? '' : ({ pending: `<span class="pill wait">invited, no reply yet</span>${d.status === 'lobby' && p.phone_last4 ? (p.reminded ? '<span class="pill">reminder sent</span>' : Date.now() - new Date(d.created_at).getTime() >= 10 * 60e3 ? `<button data-remind="${p.seat}" style="font-size:13px;min-height:30px;padding:0 10px;margin-left:6px">Send reminder</button>` : '<span class="pill">reminder available 10 min after invite</span>') : ''}`, yes: d.status === 'lobby' ? '<span class="pill ok">joined</span>' : '', no: '<span class="pill">passed</span>', expired: '<span class="pill">didn\'t answer</span>' })[p.rsvp] || ''}<small>${esc(link(p.token))}</small>${d.status === 'lobby' && p !== first && p.seat < 10 ? `<span class="swapctl"><button data-swap="${p.seat}">Replace</button>${p.rsvp !== 'no' ? `<button data-kick="${p.seat}">Remove</button>` : ''}</span><span class="swapf" id="swapf-${p.seat}" hidden></span>` : ''}</span>
      <button data-copy="${esc(link(p.token))}">Copy</button>
      ${p === first ? `<a class="big" style="display:grid;place-items:center;text-decoration:none;min-height:44px;width:auto;padding:0 14px;font-size:15px" href="${esc(link(p.token))}">Play</a>` : `<a class="btnlink" href="sms:?&body=${encodeURIComponent(`You're invited to a Closing Bell game! Your private link: ${link(p.token)}`)}">Text link</a>`}
    </li>`).join('')}</ul>
@@ -754,7 +785,7 @@ function renderSeats() {
   renderRace();
 }
 /* ---------- net worth tracker ---------- */
-const PCOL = ['#f2c230', '#62afe8', '#ef6a3a', '#9bcc5f', '#c792ea', '#cfd6df'];
+const PCOL = ['#f2c230', '#62afe8', '#ef6a3a', '#9bcc5f', '#c792ea', '#cfd6df', '#f48fb1', '#4dd0c8', '#d4a373', '#a0a8ff'];
 function nwOf(pl, price) { return pl.cash + C.reduce((a, c) => a + pl.h[c.k] * (price[c.k] ?? 100) + (pl.sh?.[c.k] ? Math.max(0, 2 * pl.se[c.k] - pl.sh[c.k] * (price[c.k] ?? 100)) : 0), 0); }
 function raceHistory() {
   // net worth before every roll we know about (from the roll's snapshot), then what the board shows now
@@ -771,14 +802,14 @@ function renderRace() {
   const box = $('race'); if (!box || !V || !S) return;
   const now = V.players.map(pl => nwOf(pl, V.price)), start = S.setup.cash * 100, max = Math.max(...now, start, 1);
   const hist = raceHistory(); hist.push(now);
-  if (box.children.length !== S.players.length + 1) box.innerHTML = `<h3>Net worth <small>cash plus shares at today's prices</small></h3>` + S.players.map((p, i) => `<div class="rrow" id="rr-${i}" style="--pc:${PCOL[i % 6]}"><span class="nm"><i></i>${esc(p.name)}</span><span class="bar"><b></b></span><span class="val"></span><span class="sp"></span></div>`).join('');
+  if (box.children.length !== S.players.length + 1) box.innerHTML = `<h3>Net worth <small>cash plus shares at today's prices</small></h3>` + S.players.map((p, i) => `<div class="rrow" id="rr-${i}" style="--pc:${PCOL[i % 10]}"><span class="nm"><i></i>${esc(p.name)}</span><span class="bar"><b></b></span><span class="val"></span><span class="sp"></span></div>`).join('');
   const order = now.map((v, i) => ({ v, i })).sort((a, b) => b.v - a.v);
   order.forEach(({ v, i }, place) => {
     const row = $('rr-' + i); row.style.order = place; box.appendChild(row);
     row.querySelector('.bar b').style.width = (v / max * 100).toFixed(1) + '%';
     const diff = v - start;
     row.querySelector('.val').innerHTML = `${money(v)}<small class="${diff > 0 ? 'u' : diff < 0 ? 'd' : ''}">${diff >= 0 ? '+' : '−'}${money(Math.abs(diff))}</small>`;
-    row.querySelector('.sp').innerHTML = spark(hist.map(h => h[i]), PCOL[i % 6]);
+    row.querySelector('.sp').innerHTML = spark(hist.map(h => h[i]), PCOL[i % 10]);
   });
 }
 function liveView() { V = { price: { ...S.price }, last: { ...S.last }, players: S.players.map(p => ({ cash: p.cash, h: { ...p.h }, sh: { ...(p.sh || {}) }, se: { ...(p.se || {}) } })) }; }
@@ -1019,7 +1050,7 @@ function renderLobby() {
   ['rollArea', 'tradeArea', 'endArea'].forEach(id => $(id).hidden = true); box.hidden = false;
   const host = PLAYERS.find(p => p.is_host)?.name || 'The host', humans = PLAYERS.filter(p => !p.is_bot);
   const icon = p => p.is_bot ? '🖥' : ({ yes: '✓', pending: '…', no: '✗', expired: '✗' })[p.rsvp] || '';
-  const list = `<ul class="rsvp">${PLAYERS.filter(p => p.seat < 6 || G.status === 'lobby').map(p => `<li class="${p.rsvp}"><b>${icon(p)}</b> ${esc(p.name)}${p.id === ME.id ? ' <span class="you">you</span>' : ''}<small>${p.is_bot ? 'computer player' : p.is_host ? 'host' : ({ yes: 'joined', pending: 'no reply yet', no: 'passed', expired: "didn't answer" })[p.rsvp]}</small></li>`).join('')}</ul>`;
+  const list = `<ul class="rsvp">${PLAYERS.filter(p => p.seat < 10 || G.status === 'lobby').map(p => `<li class="${p.rsvp}"><b>${icon(p)}</b> ${esc(p.name)}${p.id === ME.id ? ' <span class="you">you</span>' : ''}<small>${p.is_bot ? 'computer player' : p.is_host ? 'host' : ({ yes: 'joined', pending: 'no reply yet', no: 'passed', expired: "didn't answer" })[p.rsvp]}</small></li>`).join('')}</ul>`;
   if (G.status === 'abandoned') { $('status').innerHTML = '<b>Called off</b>'; box.innerHTML = `<h2>Game called off</h2><p class="lead">Not enough people joined, so this game didn't start.</p>${list}<a class="btnlink" href="./">Set up a new game</a>`; return true; }
   if (out) { $('status').innerHTML = '<b>Not playing</b>'; box.innerHTML = `<h2>${r === 'no' ? 'You passed on this game' : 'This game started without you'}</h2><p class="lead">${r === 'no' ? "No problem. You'll still get invites to future games." : "It started before you answered. You'll still get invites to future games."}</p>`; return true; }
   $('status').innerHTML = '<b>Waiting for everyone to join</b>';

@@ -152,8 +152,8 @@ async function sendRow(row: any, phone: string) {
 
 // ---------- actions ----------
 async function create(b: any, extra: any = {}) {
-  const list = Array.isArray(b.players) ? b.players.slice(0, 6) : [];
-  if (list.length < 2) throw new UserError('A game needs 2 to 6 players');
+  const list = Array.isArray(b.players) ? b.players.slice(0, 10) : [];
+  if (list.length < 2) throw new UserError('A game needs 2 to 10 players');
   if (!list.some((p: any) => !p.ai)) throw new UserError('At least one human player is needed');
   const s = b.setup || {};
   const setup = {
@@ -248,7 +248,7 @@ async function maybeStart(gameId: string, force: boolean) {
   // claim the start (only one caller wins), then renumber seats so the players who joined sit 0..n-1
   const { data: claimed } = await sb.from('games').update({ status: 'active' }).eq('id', g.id).eq('status', 'lobby').select('id');
   if (!claimed?.length) return false;
-  for (const [j, p] of out.entries()) await sb.from('players').update({ seat: 6 + j, rsvp: p.rsvp === 'pending' ? 'expired' : p.rsvp }).eq('id', p.id);
+  for (const [j, p] of out.entries()) await sb.from('players').update({ seat: 10 + j, rsvp: p.rsvp === 'pending' ? 'expired' : p.rsvp }).eq('id', p.id);
   for (const [j, p] of inn.entries()) if (p.seat !== j) await sb.from('players').update({ seat: j }).eq('id', p.id);
   const { state, events } = E.createGame(g.settings, inn.map((p: any) => ({ name: p.name, ai: p.is_bot })), now);
   if (out.length) events.unshift({ kind: 'announce', payload: { text: `${out.map((p: any) => p.name).join(', ')} ${out.length === 1 ? 'is' : 'are'} sitting this one out.` } });
@@ -257,6 +257,39 @@ async function maybeStart(gameId: string, force: boolean) {
   const fresh = await loadPlayers(g.id);
   for (const p of fresh) if (!p.is_bot && p.rsvp === 'yes' && !p.is_host) await notify(g, state, p, 'start');
   return true;
+}
+
+// Before a game starts, the host can take someone out (seat stays empty: they're marked as passed)
+// or swap in a different person, who gets a fresh link and the normal invite text.
+async function replaceSeat(b: any) {
+  if (!/^[0-9a-f-]{36}$/i.test(b.host_token || '')) throw new UserError('Invalid host link');
+  const { data: g } = await sb.from('games').select('*').eq('host_token', b.host_token).maybeSingle();
+  if (!g) throw new UserError('Invalid host link');
+  if (g.status !== 'lobby') throw new UserError('You can only change players before the game starts.');
+  const { data: p } = await sb.from('players').select('*').eq('game_id', g.id).eq('seat', Math.trunc(+b.seat)).maybeSingle();
+  if (!p || p.is_host) throw new UserError("That seat can't be changed.");
+  if (b.remove) {
+    await sb.from('players').update({ rsvp: 'no' }).eq('id', p.id);
+    await sb.from('games').update({ version: g.version + 1 }).eq('id', g.id);
+    const started = await maybeStart(g.id, false);
+    return { ok: true, started };
+  }
+  let name = String(b.name || '').trim().slice(0, 16), phone: string | null = null;
+  if (typeof b.pid === 'string') {
+    const { data, error } = await sb.rpc('people_resolve', { p_key: String(b.host_key || ''), p_pids: [b.pid] });
+    if (error || !data?.length) throw new UserError('Your people list is locked on this device. Open your private link again.');
+    phone = data[0].phone; name = name || String(data[0].name || '').slice(0, 16);
+  } else phone = normPhone(b.phone);
+  if (!name) throw new UserError('Please give the new player a name.');
+  const ps = await loadPlayers(g.id);
+  if (phone && ps.some((x: any) => x.id !== p.id && x.phone === phone && x.seat < 10)) throw new UserError("That person is already in this game.");
+  const dl = Math.max(new Date(g.invite_deadline).getTime(), Date.now() + 30 * 60e3);   // give the new person at least 30 minutes
+  const st = { ...g.state, inviteDeadline: dl, players: g.state.players.map((x: any, i: number) => i === p.seat ? { ...x, name, ai: false } : x) };
+  await sb.from('notifications').delete().eq('player_id', p.id).eq('kind', 'remind');
+  const { data: np } = await sb.from('players').update({ name, phone, is_bot: false, rsvp: 'pending', token: crypto.randomUUID(), live_at: null, last_seen_seq: 0 }).eq('id', p.id).select('*').single();
+  const { data: ng } = await sb.from('games').update({ version: g.version + 1, state: st, invite_deadline: new Date(dl).toISOString() }).eq('id', g.id).select('*').single();
+  await notify(ng, st, np, 'invite');
+  return { ok: true, token: np.token };
 }
 
 // Rematch: same players (and phones), same settings, same family. Everyone who taps it lands in the same new game.
@@ -368,6 +401,7 @@ Deno.serve(async req => {
         const { data: n } = await sb.from('notifications').select('status').eq('player_id', p.id).eq('kind', 'remind').order('created_at', { ascending: false }).limit(1);
         return json({ ok: true, status: n?.[0]?.status || null });
       }
+      case 'replace_seat': return json(await replaceSeat(b));
       case 'start_now': {
         if (!/^[0-9a-f-]{36}$/i.test(b.host_token || '')) throw new UserError('Invalid host link');
         const { data: hg } = await sb.from('games').select('id').eq('host_token', b.host_token).maybeSingle();
