@@ -37,6 +37,7 @@ header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;let
 .homelink{display:inline-grid;place-items:center;border:1px solid var(--line);background:#3a2415;color:var(--ink);text-decoration:none}
 .homelink[hidden],#renameForm[hidden],.swapf[hidden]{display:none}
 .swapctl{display:flex;gap:6px;margin-top:6px}.swapctl button{font-size:13px;min-height:30px;padding:0 10px}
+.addp{margin:10px 0}.addp>button{font-size:14px;min-height:36px;padding:0 12px}
 .swapf{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.swapf input,.swapf select{flex:1 1 120px;min-height:34px}.swapf button{min-height:34px;padding:0 12px}
 #gameTitle{display:block;font-size:.5em;color:var(--mute);font-weight:600;letter-spacing:.02em}
 #gameTitle:empty{display:none}
@@ -430,17 +431,20 @@ document.addEventListener('click', async e => {
     await loadPeople();
     const inGame = new Set([...document.querySelectorAll('.links .who')].map(x => x.firstChild?.textContent?.trim().toLowerCase()));
     const opts = (PEOPLE || []).filter(x => x.name && !inGame.has(x.name.toLowerCase()));
-    f.innerHTML = PEOPLE ? `<select id="swapPick-${sw.dataset.swap}" aria-label="New player"><option value="">Choose someone…</option>${opts.map(x => `<option value="${esc(x.pid)}">${esc(x.name)} (···${esc(x.last4)})</option>`).join('')}</select><button class="big" style="width:auto" data-swapgo="${sw.dataset.swap}">Invite</button>`
-      : `<input id="swapName-${sw.dataset.swap}" maxlength="16" placeholder="Name" autocomplete="off"><input id="swapPhone-${sw.dataset.swap}" placeholder="Mobile (optional)" inputmode="tel" autocomplete="off"><button class="big" style="width:auto" data-swapgo="${sw.dataset.swap}">Invite</button>`;
+    f.innerHTML = PEOPLE ? `<select id="swapPick-${sw.dataset.swap}" aria-label="New player"><option value="">Choose someone…</option>${opts.map(x => `<option value="${esc(x.pid)}">${esc(x.name)} (···${esc(x.last4)})</option>`).join('')}</select><button class="big" style="width:auto" data-swapgo="${sw.dataset.swap}">${sw.dataset.swap === 'add' ? 'Add' : 'Invite'}</button>`
+      : `<input id="swapName-${sw.dataset.swap}" maxlength="16" placeholder="Name" autocomplete="off"><input id="swapPhone-${sw.dataset.swap}" placeholder="${sw.dataset.swap === 'add' ? 'Mobile' : 'Mobile (optional)'}" inputmode="tel" autocomplete="off"><button class="big" style="width:auto" data-swapgo="${sw.dataset.swap}">${sw.dataset.swap === 'add' ? 'Add' : 'Invite'}</button>`;
     return;
   }
   const go = e.target.closest('[data-swapgo]');
   if (go) {
-    const seat = +go.dataset.swapgo, pick = $('swapPick-' + seat);
+    const adding = go.dataset.swapgo === 'add', seat = adding ? 'add' : +go.dataset.swapgo, pick = $('swapPick-' + seat);
     const args = pick ? { pid: pick.value, host_key: store.get('cb_hostkey', '') } : { name: $('swapName-' + seat).value, phone: $('swapPhone-' + seat).value };
     if (pick && !pick.value) return toast('Choose someone first.');
     go.disabled = true;
-    try { await play('replace_seat', { host_token: host, seat, ...args }); toast('Invite sent.'); showLinks(host); } catch (err) { toast(err.message); go.disabled = false; }
+    try {
+      if (adding) { const lobby = !!document.querySelector('#startNowBtn'); await play('add_player', { host_token: host, ...args }); toast(lobby ? 'Invite sent.' : 'Added! They got a text to pick their stocks.'); }
+      else { await play('replace_seat', { host_token: host, seat, ...args }); toast('Invite sent.'); }
+      showLinks(host); } catch (err) { toast(err.message); go.disabled = false; }
   }
 });
 document.addEventListener('click', e => { if (e.target.id === 'renameBtn') { const f = $('renameForm'); f.hidden = !f.hidden; if (!f.hidden) $('renameIn').select(); } });
@@ -704,6 +708,7 @@ async function showLinks(host) {
      <button data-copy="${esc(link(p.token))}">Copy</button>
      ${p === first ? `<a class="big" style="display:grid;place-items:center;text-decoration:none;min-height:44px;width:auto;padding:0 14px;font-size:15px" href="${esc(link(p.token))}">Play</a>` : `<a class="btnlink" href="sms:?&body=${encodeURIComponent(`You're invited to a Closing Bell game! Your private link: ${link(p.token)}`)}">Text link</a>`}
    </li>`).join('')}</ul>
+   ${d.can_add ? `<div class="addp"><button data-swap="add">➕ Add a player</button><span class="note" style="margin-left:8px">${d.status === 'lobby' ? 'They get an invite text.' : 'Works until the first roll. They join with starting cash and get a text to pick stocks.'}</span><span class="swapf" id="swapf-add" hidden></span></div>` : ''}
    <p class="note">Lost a link? Come back to this page anytime. Don't share this page's own address, because it shows everyone's links.</p>
    ${d.status === 'lobby' ? '<button class="big" id="startNowBtn">Start now with everyone who has joined</button>' : ''}
    ${d.status === 'active' || d.status === 'lobby' ? '<button id="endBtn">End this game early</button>' : ''}`;
