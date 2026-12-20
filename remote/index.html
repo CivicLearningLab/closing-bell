@@ -388,9 +388,9 @@ const EMOJI = ['😭','🔥','🤑','💸','👀','📈','📉','😱','👏'];
 const SHORT_HELP = `<b>Short selling</b> is a bet that a stock will fall. To short 500 Oil at $1.20, you put up $600 of your cash as collateral. If Oil falls, you gain what it fell: cover at $0.90 and you get back $750. If it rises, you lose what it rose, and the most you can lose is the $600 you put up. <b>The risks:</b> while you're short, you pay any dividend that stock pays. If it hits $2.00 and splits, your short is forced closed at $2.00 (usually a big loss). If it crashes to $0, your short is forced closed at $0 and you collect double your collateral. Use the Own / Short switch on the trading desk to short and cover.`;
 /* ---------- sound: small original cues made in the browser, with an on/off switch that's remembered ---------- */
 const SFX = (() => {
-  let ac = null, master = null, on = (() => { try { return localStorage.getItem('cb_sound') !== 'off'; } catch { return true; } })(), last = {};
-  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); master = ac.createGain(); master.gain.value = 0.22; master.connect(ac.destination); } if (ac.state === 'suspended') ac.resume(); return ac; };
-  const tone = (f, t0, dur, type = 'sine', vol = 1, f2 = null) => { const a = ac, o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + dur); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g); g.connect(master); o.start(t0); o.stop(t0 + dur + 0.05); };
+  let ac = null, master = null, loud = null, on = (() => { try { return localStorage.getItem('cb_sound') !== 'off'; } catch { return true; } })(), last = {};
+  const ctx = () => { if (!ac) { const A = window.AudioContext || window.webkitAudioContext; if (!A) return null; ac = new A(); master = ac.createGain(); master.gain.value = 0.22; master.connect(ac.destination); loud = ac.createGain(); loud.gain.value = 0.9; loud.connect(ac.destination); } if (ac.state === 'suspended') ac.resume(); return ac; };
+  const tone = (f, t0, dur, type = 'sine', vol = 1, f2 = null, out = master) => { const a = ac, o = a.createOscillator(), g = a.createGain(); o.type = type; o.frequency.setValueAtTime(f, t0); if (f2) o.frequency.exponentialRampToValueAtTime(f2, t0 + dur); g.gain.setValueAtTime(0.0001, t0); g.gain.exponentialRampToValueAtTime(vol, t0 + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur); o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + dur + 0.05); };
   const ding = (t0, vol = 0.7) => { tone(1318, t0, 1.1, 'sine', vol); tone(2637, t0, 0.5, 'sine', vol * 0.25); tone(3950, t0, 0.25, 'sine', vol * 0.1); };
   const click = (t0, vol) => { const a = ac, n = Math.floor(a.sampleRate * 0.03), b = a.createBuffer(1, n, a.sampleRate), d = b.getChannelData(0); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3); const s = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain(); f.type = 'bandpass'; f.frequency.value = 1800 + Math.random() * 1600; f.Q.value = 1.2; g.gain.value = vol; s.buffer = b; s.connect(f); f.connect(g); g.connect(master); s.start(t0); };
   const P = {
@@ -402,7 +402,8 @@ const SFX = (() => {
     coin: t => { tone(1568, t, 0.12, 'square', 0.12); tone(2093, t + 0.08, 0.35, 'square', 0.12); },
     split: t => { [523, 659, 784, 1047].forEach((f, i) => tone(f, t + i * 0.08, 0.35, 'triangle', 0.35)); },
     crash: t => { tone(220, t, 0.7, 'sawtooth', 0.18, 55); tone(110, t, 0.5, 'sine', 0.5, 40); },
-    turn: t => { tone(784, t, 0.25, 'sine', 0.4); tone(1175, t + 0.15, 0.4, 'sine', 0.35); },
+    // your turn: a loud brass bell, rung three times, twice over, so you hear it across the room
+    turn: t => { for (const r of [0, 1.4]) [0, 0.28, 0.56].forEach((d, j) => { const f = [1047, 1319, 1568][j]; tone(f, t + r + d, 0.9, 'triangle', 0.9, null, loud); tone(f * 2, t + r + d, 0.4, 'sine', 0.35, null, loud); }); },
   };
   return {
     get on() { return on; },
@@ -788,7 +789,7 @@ function renderSeats() {
   S.players.forEach((p, i) => {
     const vp = V.players[i];
     $('seat-' + i).classList.toggle('now', i === now);
-    $('sname-' + i).innerHTML = esc(p.name) + (p.ai ? ' 🖥' : '') + (FAM?.champ && FAM.champ.toLowerCase() === p.name.toLowerCase() ? ' <span title="This month\'s family champion">🏆</span>' : '') + (i === ME.seat ? '<span class="you">you</span>' : '');
+    $('sname-' + i).innerHTML = esc(p.name) + (p.ai ? ' 🖥' : p.autoRoll ? ' <span title="The game rolls for them">🎲</span>' : '') + (FAM?.champ && FAM.champ.toLowerCase() === p.name.toLowerCase() ? ' <span title="This month\'s family champion">🏆</span>' : '') + (i === ME.seat ? '<span class="you">you</span>' : '');
     $('stag-' + i).textContent = replaying ? '' : S.phase === 'roll' && i === S.turn ? 'Rolling' : S.phase === 'trade' && !p.ai ? (p.done ? 'Done' : 'Trading') : '';
     $('cash-' + i).textContent = money(vp.cash);
     $('snw-' + i).textContent = 'Net worth ' + money(nwV(vp));
@@ -1041,7 +1042,7 @@ async function poll() {
   pollTimer = setTimeout(async () => {
     if (isLive() && TOKEN) rpc('i_am_here', { p_token: TOKEN }).catch(() => {});
     if (TOKEN && G?.status === 'active' && S?.deadline && Date.now() > S.deadline + 3000 && Date.now() - lastNudge > 20e3) { lastNudge = Date.now(); play('nudge', { token: TOKEN }).catch(() => {}); }
-    if (document.visibilityState === 'visible' && !busy && !replaying) {
+    if (!busy && !replaying) {   // keeps checking even on another tab, so the your-turn bell can ring
       try {
         const v = await rpc('game_version', { p_token: TOKEN });
         const lr = REACT.length ? Math.max(...REACT.map(r => r.id)) : null, lm = MSGS.length ? Math.max(...MSGS.map(m => m.id)) : null;
@@ -1102,13 +1103,22 @@ function render() {
   $('famPanel').hidden = S.phase === 'end';
 }
 function vars(extra = {}) { return { ...E.tauntVars(S, ME.seat), ...extra }; }
+// It's your turn again: loud bell, a buzz on phones, and the tab title flashes if you're on another tab
+function yourTurnAlert() {
+  SFX.play('turn');
+  try { navigator.vibrate?.([300, 150, 300, 150, 300]); } catch {}
+  if (document.visibilityState !== 'visible' || !document.hasFocus()) {
+    const orig = document.title; let n = 0;
+    const iv = setInterval(() => { document.title = n++ % 2 ? orig : "🔔 Your turn!"; if (n > 40 || (document.visibilityState === 'visible' && document.hasFocus())) { clearInterval(iv); document.title = orig; } }, 900);
+  }
+}
 function renderRoll() {
   const p = S.players[S.turn], mine = S.turn === ME.seat && G.status === 'active';
   $('rollTitle').textContent = `Market day ${S.session}`;
   const r = $('res'); r.textContent = S.lastRoll ? S.lastRoll.text : 'Each hole is 5¢. Dividends pay only when the peg is at or above par.'; r.className = 'res';
   if (S.lastRoll && !busy) S.lastRoll.faces.forEach((f, d) => setCube(d, f, false));
   if (mine) {
-    const tk = `${G.id || G.code}-${S.session}-${S.rollsLeft}`; if (turnKey !== tk) { if (turnKey !== null) SFX.play('turn'); turnKey = tk; }
+    const tk = `${G.id || G.code}-${S.session}-${S.rollsLeft}`; if (turnKey !== tk) { if (turnKey !== null) yourTurnAlert(); turnKey = tk; }
     if (!tauntOpts.length) tauntOpts = tauntOptions(vars(), 4, seen);
     $('rollCtl').innerHTML = `<div class="taunts"><span class="lbl">Say something as you roll (optional)</span>${tauntOpts.map((t, i) => `<button data-taunt="${i}" class="${taunt === t ? 'on' : ''}">${esc(t.text)}</button>`).join('')}<button data-act="moreTaunts" aria-label="Show different lines">↻ More</button></div>
       <div class="emojis">${EMOJI.map(x => `<button data-temo="${x}" class="${tauntEmoji === x ? 'on' : ''}" aria-label="Add ${x}">${x}</button>`).join('')}</div>
