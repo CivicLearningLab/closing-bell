@@ -114,7 +114,7 @@ export function trade(s0, i, k, q) {
   p.h[k] += q;
   // merge with a pending opposite trade (undo) or add
   const last = p.pending[p.pending.length - 1];
-  if (last && last.k === k && Math.sign(last.q) !== Math.sign(q) && Math.abs(last.q) >= Math.abs(q)) { last.q += q; last.v = Math.abs(last.q) * pr; if (!last.q) p.pending.pop(); }
+  if (last && !last.split && !last.short && last.k === k && Math.sign(last.q) !== Math.sign(q) && Math.abs(last.q) >= Math.abs(q)) { last.q += q; last.v = Math.abs(last.q) * pr; if (!last.q) p.pending.pop(); }
   else p.pending.push({ k, q, p: pr, v: Math.abs(q) * pr });
   p.done = false;
   return s;
@@ -140,6 +140,22 @@ export function short(s0, i, k, q) {
   p.done = false;
   return s;
 }
+// After a split, a holder picks one (during the next trading break):
+//   'double' keep all the doubled shares;  'half' keep the shares they had before and take $1.00 cash for each new share;
+//   'cash' take $1.00 cash for every share (the doubled amount).
+export function splitChoice(s0, i, k, choice) {
+  const s = clone(s0), p = s.players[i];
+  if (s.phase !== 'trade') throw new Error('Trading is closed right now');
+  if (!p || p.ai) throw new Error('Not your seat');
+  const o = (s.splitOffers || []).find(x => x.i === i && x.k === k);
+  if (!o) throw new Error('That split choice has already been made');
+  s.splitOffers = s.splitOffers.filter(x => x !== o);
+  const q = choice === 'half' ? Math.min(o.n, p.h[k]) : choice === 'cash' ? Math.min(2 * o.n, p.h[k]) : 0;
+  if (choice !== 'double' && choice !== 'half' && choice !== 'cash') throw new Error('Bad choice');
+  if (q > 0) { p.h[k] -= q; p.cash += q * 100; p.pending.push({ k, q: -q, p: 100, v: q * 100, split: true }); }
+  p.done = false;
+  return s;
+}
 // Sell every share the player owns at today's prices (the Liquidate button).
 export function liquidate(s0, i) {
   let s = s0;
@@ -155,7 +171,7 @@ function tradesEvent(s, i) {
   p.stats.trades += list.length;
   list.forEach(x => { if (x.q > 0) p.stats.maxBet = Math.max(p.stats.maxBet, x.v); });
   const soldOut = list.some(x => x.q < 0 && !x.short) && C.every(c => p.h[c.k] === 0);
-  const verb = x => x.short ? (x.q > 0 ? 'shorted' : 'covered a short on') : (x.q > 0 ? 'bought' : 'sold');
+  const verb = x => x.split ? 'took split cash for' : x.short ? (x.q > 0 ? 'shorted' : 'covered a short on') : (x.q > 0 ? 'bought' : 'sold');
   const text = list.length ? `${p.name}${p.ai ? ' (computer)' : ''} ` + list.map(x => `${verb(x)} ${sh(Math.abs(x.q))} ${CM[x.k].n} at ${px(x.p)}`).join(', ') + '.'
     : `${p.name}${p.ai ? ' (computer)' : ''} holds steady.`;
   p.pending = [];
@@ -175,6 +191,7 @@ function announceTrades(s, i, events, rng) {
   if (p.stats.streak >= 3) events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.buy_streak, { name: p.name, stock: CM[p.stats.lastBuy].n, count: p.stats.streak }, rng) } });
 }
 function closeMarket(s, events, now, rng) {
+  s.splitOffers = [];   // split choices not made by the end of the trading break keep the doubled shares
   // barons: biggest holder of each commodity, announced once per change
   s.barons = s.barons || {};
   C.forEach(c => {
@@ -237,10 +254,13 @@ function doRoll(s, events, now, rng, auto, taunt) {
     const d = a === 'up' ? m : -m, to = s.price[k] + d;
     ev.to = Math.max(0, Math.min(200, to)); s.price[k] = to; s.last[k] = d; (s.dayChg ||= {})[k] = (s.dayChg[k] || 0) + d;
     if (to >= 200) {
-      ev.type = 'split'; s.price[k] = 100; s.players.forEach(pl => { if (pl.h[k]) pl.stats.splits++; pl.h[k] *= 2; });
-      msg = `${c.n} hits $2.00 and splits! Everyone's ${c.n} shares double, and the price resets to $1.00.`;
+      ev.type = 'split'; s.price[k] = 100;
+      // each holder may later swap their doubled shares for cash at $1.00 a share (chosen at the next trading break)
+      s.splitOffers = (s.splitOffers || []).filter(o => o.k !== k);
+      s.players.forEach((pl, j) => { if (pl.h[k]) { pl.stats.splits++; if (!pl.ai) s.splitOffers.push({ i: j, k, n: pl.h[k] }); } pl.h[k] *= 2; });
+      msg = `${c.n} hits $2.00 and splits! Everyone's ${c.n} shares double, and the price resets to $1.00. At the next trading break, holders can keep the shares or take cash.`;
     } else if (to <= 0) {
-      ev.type = 'crash'; s.price[k] = 100; s.players.forEach(pl => { if (pl.h[k]) pl.stats.lost++; pl.h[k] = 0; });
+      ev.type = 'crash'; s.price[k] = 100; if (s.splitOffers) s.splitOffers = s.splitOffers.filter(o => o.k !== k); s.players.forEach(pl => { if (pl.h[k]) pl.stats.lost++; pl.h[k] = 0; });
       msg = `${c.n} crashes to $0. All ${c.n} shares are lost, and it relists at $1.00.`;
     } else msg = `${c.n} ${a === 'up' ? 'rises' : 'falls'} ${m}¢ to ${px(to)}.`;
     // who won or lost how much (shown on the breaking-news card)

@@ -43,6 +43,7 @@ header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;let
 .tape div{display:inline-block;padding:6px 0;animation:tape 34s linear infinite}
 .tape span{margin-right:34px}
 .tape .lbl{color:var(--mute)}
+.splitcard{border:1px solid var(--brass);border-radius:10px;padding:10px 12px;margin:10px 0;background:rgba(217,173,82,.08)}.splitcard>b{display:inline-flex;align-items:center;gap:6px;vertical-align:middle}.splitcard small{display:block;color:var(--mute);margin-top:6px}.splitopts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.splitopts button{flex:1 1 150px;min-height:40px;font-size:14px}
 .tape .u{color:var(--up)}.tape .d{color:var(--dn)}.tape .dv{color:var(--brass2);font-style:normal;font-size:.9em}
 @keyframes tape{to{transform:translateX(-50%)}}
 </style>
@@ -482,12 +483,12 @@ async function resolve([k,a,m]){
   if(to>=200){
    banner(`${c.n} splits! Shares double`,'');
    await splitFx(k);
-   S.price[k]=100;S.players.forEach(pl=>pl.h[k]*=2);
-   msg=`${c.n} hits $2.00 and splits! Everyone's ${c.n} shares double, and the price resets to $1.00.`;cls='split';
+   S.price[k]=100;S.splitOffers=(S.splitOffers||[]).filter(o=>o.k!==k);S.players.forEach((pl,j)=>{if(pl.h[k]&&!pl.ai)S.splitOffers.push({i:j,k,n:pl.h[k]});pl.h[k]*=2});
+   msg=`${c.n} hits $2.00 and splits! Everyone's ${c.n} shares double, and the price resets to $1.00. At the next trading break, holders can keep the shares or take cash.`;cls='split';
   } else if(to<=0){
    banner(`${c.n} crashes!`,'crash');
    await crashFx(k);
-   S.price[k]=100;S.players.forEach(pl=>pl.h[k]=0);
+   S.price[k]=100;if(S.splitOffers)S.splitOffers=S.splitOffers.filter(o=>o.k!==k);S.players.forEach(pl=>pl.h[k]=0);
    msg=`${c.n} crashes to $0. All ${c.n} shares are lost, and it relists at $1.00.`;cls='crash';
   } else {msg=`${c.n} ${a==='up'?'rises':'falls'} ${m}¢ to ${px(to)}.`;await sleep(T(250))}
  }
@@ -502,14 +503,14 @@ function startGame(){
  const st=S.setup;
  S.players=Array.from({length:st.np},(_,i)=>({name:(st.names[i]??DEF.setup.names[i]??'').trim()||`Player ${i+1}`,ai:!!(st.ai[i]??true),cash:st.cash*100,h:Object.fromEntries(C.map(c=>[c.k,0]))}));
  C.forEach(c=>{S.price[c.k]=100;S.last[c.k]=0});
- Object.assign(S,{phase:'trade',session:0,turn:0,tp:0,lot:500,undo:[],log:[],dice:null,diceF:null,res:null});
+ Object.assign(S,{phase:'trade',session:0,turn:0,tp:0,lot:500,undo:[],splitOffers:[],log:[],dice:null,diceF:null,res:null});
  $('seats').innerHTML='';
  log('Opening bell. Every peg sits at par, $1.00. Buy your first shares.','sys');
  openTrading();render();showDice();
  setTimeout(()=>banner('Opening bell'),50);
 }
 function closeMarket(){
- S.session++;S.dayChg={};S.dayDiv={};S.phase='roll';S.rollsLeft=S.setup.rounds*S.players.length;S.undo=[];S.res=null;
+ S.splitOffers=[];S.session++;S.dayChg={};S.dayDiv={};S.phase='roll';S.rollsLeft=S.setup.rounds*S.players.length;S.undo=[];S.res=null;
  log(`Market day ${S.session} of ${S.setup.days} begins.`,'sys');render();
  banner(`Market day ${S.session}`);
 }
@@ -527,7 +528,16 @@ function trade(k,buy){
  else{if(p.h[k]<S.lot)return;const v=S.lot*pr;p.cash+=v;p.h[k]-=S.lot;S.undo.push({p:S.tp,k,q:-S.lot,v:-v})}
  render();
 }
-function undo(){const u=S.undo.pop();if(!u)return;const p=S.players[u.p];p.cash+=u.v;p.h[u.k]-=u.q;S.tp=u.p;render()}
+function undo(){const u=S.undo.pop();if(!u)return;const p=S.players[u.p];p.cash+=u.v;p.h[u.k]-=u.q;if(u.offer)(S.splitOffers||=[]).push(u.offer);S.tp=u.p;render()}
+// After a split: keep the doubled shares, keep the old amount and take $1.00 cash per new share, or take $1.00 cash for every share
+function splitChoice(k,choice){
+ const p=S.players[S.tp],o=(S.splitOffers||[]).find(x=>x.i===S.tp&&x.k===k);if(!o)return;
+ S.splitOffers=S.splitOffers.filter(x=>x!==o);
+ const q=choice==='half'?Math.min(o.n,p.h[k]):choice==='cash'?Math.min(2*o.n,p.h[k]):0;
+ if(q>0){p.h[k]-=q;p.cash+=q*100;log(`${p.name} took ${money(q*100)} split cash for ${sh(q)} ${CM[k].n}.`,'')}
+ else log(`${p.name} kept all ${sh(p.h[k])} ${CM[k].n} after the split.`,'');
+ S.undo.push({p:S.tp,k,q:-q,v:-q*100,offer:o});render();
+}
 
 /* ---------- render ---------- */
 function render(){
@@ -572,6 +582,7 @@ function renderTrade(){
  <h2>${S.session===0?'Opening bell':'Market closed'}</h2>
  <p style="margin:0;color:var(--mute)">${S.session===0?'Every peg is at $1.00. Each trader takes the screen and buys a starting portfolio.':'Buy from and sell to the bank at the closing prices. Pass the screen around.'}</p>
  <div class="tabs">${S.players.map((q,i)=>`<button data-act="tab" data-i="${i}" class="${i===S.tp?'on':''}">${esc(q.name)}<small>${money(q.cash)}</small></button>`).join('')}</div>
+ ${bot?'':(S.splitOffers||[]).filter(o=>o.i===S.tp).map(o=>{const c=CM[o.k];return `<div class="splitcard"><b>${chip(c)} ${c.n} split!</b> ${esc(p.name)}: ${sh(o.n)} shares became ${sh(2*o.n)} at $1.00. Pick one:<div class="splitopts"><button data-act="split" data-k="${o.k}" data-c="double">Keep ${sh(2*o.n)} shares</button><button data-act="split" data-k="${o.k}" data-c="half">Keep ${sh(o.n)} shares + ${money(o.n*100)} cash</button><button data-act="split" data-k="${o.k}" data-c="cash">Take ${money(2*o.n*100)} cash</button></div><small>If no choice is made before trading closes, the ${sh(2*o.n)} shares are kept.</small></div>`}).join('')}
  <div class="lots" role="group" aria-label="Shares per tap">${[500,1000,2000,5000].map(l=>`<button data-act="lot" data-l="${l}" class="${l===S.lot?'on':''}">${sh(l)}</button>`).join('')}</div>
  <table class="desk"><tbody>${C.map(c=>{const pr=S.price[c.k],cost=S.lot*pr;return `<tr>
   <td><span class="n">${chip(c)}<span class="t">${c.n}</span></span></td>
@@ -614,6 +625,7 @@ document.addEventListener('click',e=>{
  else if(a==='lot'){S.lot=+b.dataset.l;render()}
  else if(a==='buy'||a==='sell')trade(b.dataset.k,a==='buy');
  else if(a==='undo')undo();
+ else if(a==='split')splitChoice(b.dataset.k,b.dataset.c);
  else if(a==='close'){if(S.session>=S.setup.days){S.phase='end';render()}else closeMarket()}
  else if(a==='again')startGame();
  else if(a==='new'){S.phase='setup';render()}
