@@ -186,7 +186,7 @@ function closeMarket(s, events, now, rng) {
   });
   if (s.session >= s.setup.days) { endGame(s, events, rng); return; }
   s.session++; s.phase = 'roll'; s.rollsLeft = s.setup.rounds * s.players.length; s.warned = false;
-  s.dayStart = s.players.map(p => netWorth(s, p)); s.dayPrice = { ...s.price }; s.dayChg = {};
+  s.dayStart = s.players.map(p => netWorth(s, p)); s.dayPrice = { ...s.price }; s.dayChg = {}; s.dayDiv = {};
   events.push({ kind: 'day_open', payload: { session: s.session, text: pick(ANNOUNCE.day_open, { day: s.session }, rng) } });
   startTurn(s, events, now);
 }
@@ -216,7 +216,7 @@ function doRoll(s, events, now, rng, auto, taunt) {
   let msg;
   if (a === 'div') {
     if (s.price[k] >= 100) {
-      ev.type = 'div';
+      ev.type = 'div'; (s.dayDiv ||= {})[k] = (s.dayDiv[k] || 0) + m;
       ev.holders = s.players.map((pl, j) => ({ i: j, v: pl.h[k] * m })).filter(x => x.v > 0);
       ev.holders.forEach(x => { s.players[x.i].cash += x.v; s.players[x.i].stats.divs += x.v; });
       msg = `${c.n} pays a ${m}¢ dividend` + (ev.holders.length ? `: ${ev.holders.map(x => `${s.players[x.i].name} +${money(x.v)}`).join(', ')}.` : ', but nobody holds it.');

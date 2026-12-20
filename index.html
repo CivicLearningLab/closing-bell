@@ -43,7 +43,7 @@ header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;let
 .tape div{display:inline-block;padding:6px 0;animation:tape 34s linear infinite}
 .tape span{margin-right:34px}
 .tape .lbl{color:var(--mute)}
-.tape .u{color:var(--up)}.tape .d{color:var(--dn)}
+.tape .u{color:var(--up)}.tape .d{color:var(--dn)}.tape .dv{color:var(--brass2);font-style:normal;font-size:.9em}
 @keyframes tape{to{transform:translateX(-50%)}}
 </style>
 <header><div class="wrap"><h1>Closing Bell</h1><div class="hdr"><div id="status">Set up a game to open the market</div><span id="sndWrap"></span></div></div></header>
@@ -351,7 +351,7 @@ function drawBoard(){
   ch.className='chg '+(d>0?'u':d<0?'d':'');
  });
  const day=S.dayChg,lbl=day&&S.session?`<span class="lbl">Market day ${S.session}${S.phase==='roll'?' so far':''}:</span>`:'';
- const t=lbl+C.map(c=>{const d=day?(day[c.k]||0):(S.last[c.k]||0);return `<span>${c.n} ${px(S.price[c.k]??100)} <b class="${d>0?'u':d<0?'d':''}">${d>0?'▲'+d:d<0?'▼'+(-d):'•'}</b></span>`}).join('');
+ const t=lbl+C.map(c=>{const d=day?(day[c.k]||0):(S.last[c.k]||0);const dv=S.dayDiv?.[c.k]||0;return `<span>${c.n} ${px(S.price[c.k]??100)} <b class="${d>0?'u':d<0?'d':''}">${d>0?'▲'+d:d<0?'▼'+(-d):'•'}</b>${dv?` <i class="dv">+${dv}¢ div</i>`:''}</span>`}).join('');
  $('tape').innerHTML=t+t+t+t;
 }
 function banner(text,cls=''){
@@ -467,7 +467,7 @@ async function resolve([k,a,m]){
    const holders=S.players.map((pl,i)=>({i,v:pl.h[k]*m})).filter(x=>x.v>0);
    banner(holders.length?`${c.n} pays ${m}¢ a share!`:`${c.n} pays ${m}¢ · nobody holds it`,'div');
    await dividendFx(k,holders);
-   holders.forEach(x=>S.players[x.i].cash+=x.v);
+   holders.forEach(x=>S.players[x.i].cash+=x.v);(S.dayDiv||={})[k]=(S.dayDiv[k]||0)+m;
    msg=`${c.n} pays a ${m}¢ dividend`+(holders.length?`: ${holders.map(x=>`${S.players[x.i].name} +${money(x.v)}`).join(', ')}.`:', but nobody holds it.');cls='div';
   } else {
    banner(`${c.n} is below par · no dividend`,'dim');
@@ -509,7 +509,7 @@ function startGame(){
  setTimeout(()=>banner('Opening bell'),50);
 }
 function closeMarket(){
- S.session++;S.dayChg={};S.phase='roll';S.rollsLeft=S.setup.rounds*S.players.length;S.undo=[];S.res=null;
+ S.session++;S.dayChg={};S.dayDiv={};S.phase='roll';S.rollsLeft=S.setup.rounds*S.players.length;S.undo=[];S.res=null;
  log(`Market day ${S.session} of ${S.setup.days} begins.`,'sys');render();
  banner(`Market day ${S.session}`);
 }
