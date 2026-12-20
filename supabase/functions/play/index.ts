@@ -107,6 +107,8 @@ async function messageFor(kind: string, state: any, p: any) {
     return `Closing Bell: ${host} invited you to a game. Reply YES to join or NO to pass, or open ${link} If you don't answer by ${fmtTime(state.inviteDeadline, tz)}, the game starts without you. Reply STOP to opt out.`; }
   if (kind === 'remind') { const host = state.players[state.hostSeat ?? 0]?.name || 'The host';
     return `Closing Bell: Reminder: ${host} invited you to a game. Reply YES to join or NO to pass, or open ${link} The game starts at ${fmtTime(state.inviteDeadline, tz)} without you if you don't answer. Reply STOP to opt out.`; }
+  if (kind === 'added') { const host = state.players[state.hostSeat ?? 0]?.name || 'Someone';
+    return `Closing Bell: ${host} added you to a game that's just starting. Trading is open until ${fmtTime(state.deadline, tz)}. Pick your stocks: ${link} Reply STOP to opt out.`; }
   if (kind === 'start') return `Closing Bell: Your game has started! Trading is open until ${fmtTime(state.deadline, tz)}. Pick your stocks: ${link} Reply STOP to opt out.`;
   if (kind === 'turn') return `Closing Bell: It's your turn to roll, ${p.name}. Market day ${state.session} of ${state.setup.days}. Play here: ${link} Reply STOP to opt out.`;
   if (kind === 'trade') return `Closing Bell: The market has closed and trading is open until ${fmtTime(state.deadline, tz)}. Make your trades: ${link} Reply STOP to opt out.`;
@@ -292,6 +294,46 @@ async function replaceSeat(b: any) {
   return { ok: true, token: np.token };
 }
 
+// Host adds a new player: before the game starts (they get an invite), or during the opening trades before the first roll
+// (they join right away with starting cash and get a text to pick stocks).
+async function addPlayer(b: any) {
+  if (!/^[0-9a-f-]{36}$/i.test(b.host_token || '')) throw new UserError('Invalid host link');
+  const { data: g } = await sb.from('games').select('*').eq('host_token', b.host_token).maybeSingle();
+  if (!g) throw new UserError('Invalid host link');
+  const s0 = g.state;
+  const opening = g.status === 'active' && s0.session === 0 && s0.phase === 'trade';
+  if (g.status !== 'lobby' && !opening) throw new UserError('New players can only join until the first roll.');
+  let name = String(b.name || '').trim().slice(0, 16), phone: string | null = null;
+  if (typeof b.pid === 'string') {
+    const { data, error } = await sb.rpc('people_resolve', { p_key: String(b.host_key || ''), p_pids: [b.pid] });
+    if (error || !data?.length) throw new UserError('Your people list is locked on this device. Open your private link again.');
+    phone = data[0].phone; name = name || String(data[0].name || '').slice(0, 16);
+  } else phone = normPhone(b.phone);
+  if (!name) throw new UserError('Please give the new player a name.');
+  if (!phone) throw new UserError('Please give a phone number for the new player.');
+  const ps = await loadPlayers(g.id);
+  if (ps.some((x: any) => x.phone === phone && x.seat < 10 && x.rsvp !== 'no')) throw new UserError('That person is already in this game.');
+  const seat = s0.players.length;
+  if (seat >= 10) throw new UserError('This game already has 10 players.');
+  // a passed player can still be sitting on that seat number: move them out of the way
+  const clash = ps.find((x: any) => x.seat === seat);
+  if (clash) await sb.from('players').update({ seat: 20 + Math.max(0, ...ps.map((x: any) => x.seat - 20)) + 1 }).eq('id', clash.id);
+  const now = Date.now(), base = s0.players[0];
+  const fresh = { ...JSON.parse(JSON.stringify(base)), name, ai: false, cash: s0.setup.cash * 100, done: false, pending: [],
+    h: Object.fromEntries(Object.keys(base.h).map(k => [k, 0])), sh: Object.fromEntries(Object.keys(base.h).map(k => [k, 0])), se: Object.fromEntries(Object.keys(base.h).map(k => [k, 0])),
+    stats: { divs: 0, lost: 0, splits: 0, trades: 0, maxBet: 0, lastBuy: null, streak: 0, everLed: false, shortGain: 0, bestDay: 0 } };
+  const st: any = { ...s0, players: [...s0.players, fresh] };
+  const upd: any = { version: g.version + 1, state: st };
+  if (opening) st.deadline = Math.max(st.deadline || 0, now + 15 * 60e3);   // give them at least 15 minutes to pick stocks
+  else { const dl = Math.max(new Date(g.invite_deadline).getTime(), now + 30 * 60e3); st.inviteDeadline = dl; upd.invite_deadline = new Date(dl).toISOString(); }
+  const { data: np, error: pe } = await sb.from('players').insert({ game_id: g.id, seat, name, phone, is_bot: false, is_host: false, rsvp: opening ? 'yes' : 'pending', token: crypto.randomUUID() }).select('*').single();
+  if (pe) throw pe;
+  const { data: ng, error: ge } = await sb.from('games').update(upd).eq('id', g.id).eq('version', g.version).select('*').maybeSingle();
+  if (ge || !ng) { await sb.from('players').delete().eq('id', np.id); throw new UserError('The game just changed. Please try again.'); }
+  await notify(ng, st, np, opening ? 'added' : 'invite');
+  return { ok: true, seat, token: np.token };
+}
+
 // Rematch: same players (and phones), same settings, same family. Everyone who taps it lands in the same new game.
 async function rematch(b: any) {
   const me = await loadByToken(b.token);
@@ -402,6 +444,7 @@ Deno.serve(async req => {
         return json({ ok: true, status: n?.[0]?.status || null });
       }
       case 'replace_seat': return json(await replaceSeat(b));
+      case 'add_player': return json(await addPlayer(b));
       case 'start_now': {
         if (!/^[0-9a-f-]{36}$/i.test(b.host_token || '')) throw new UserError('Invalid host link');
         const { data: hg } = await sb.from('games').select('id').eq('host_token', b.host_token).maybeSingle();
