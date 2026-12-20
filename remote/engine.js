@@ -207,10 +207,12 @@ function closeMarket(s, events, now, rng) {
   events.push({ kind: 'day_open', payload: { session: s.session, text: pick(ANNOUNCE.day_open, { day: s.session }, rng) } });
   startTurn(s, events, now);
 }
+export const AUTO_PACE = 8000;   // milliseconds between "roll for me" rolls
 function startTurn(s, events, now) {
   const p = s.players[s.turn];
   s.warned = false;
-  if (p.ai || p.autoRoll) { s.deadline = null; return; }   // computers and players who chose "roll for me" roll right away
+  if (p.ai) { s.deadline = null; return; }   // computers roll right away
+  if (p.autoRoll) { s.deadline = now + AUTO_PACE; return; }   // "roll for me": a short pause first, so everyone can follow along
   s.deadline = deadlineFrom(now, s.setup.turnHours, s.setup);
   events.push({ kind: 'turn', player_seat: s.turn, payload: { seat: s.turn, session: s.session, deadline: s.deadline } });
 }
@@ -221,7 +223,7 @@ export function setAutoRoll(s0, i, on) {
   const s = clone(s0), p = s.players[i];
   if (!p || p.ai) throw new Error('Not your seat');
   p.autoRoll = !!on;
-  if (!on && s.phase === 'roll' && s.turn === i && !s.deadline) s.deadline = deadlineFrom(Date.now(), s.setup.turnHours, s.setup);
+  if (s.phase === 'roll' && s.turn === i) s.deadline = on ? Date.now() : deadlineFrom(Date.now(), s.setup.turnHours, s.setup);
   return s;
 }
 export function roll(s0, i, { now = Date.now(), rng = Math.random, auto = false, taunt = null } = {}) {
@@ -349,7 +351,14 @@ export function advance(s0, now = Date.now(), rng = Math.random) {
     if (s.phase === 'roll') {
       const p = s.players[s.turn];
       if (p.ai) { doRoll(s, events, now, rng, false, rng() < 0.2 ? botTaunt(s, rng) : null); continue; }
-      if (p.autoRoll) { doRoll(s, events, now, rng, 'chose', null); continue; }   // 'chose' = they turned on "roll for me" (not a timeout)
+      if (p.autoRoll) {   // 'chose' = they turned on "roll for me" (not a timeout). Paced AUTO_PACE apart so people can follow it.
+        if (s.deadline == null) s.deadline = now;
+        if (now < s.deadline) break;
+        const t = s.deadline;
+        doRoll(s, events, now, rng, 'chose', null);
+        if (s.phase === 'roll' && s.players[s.turn].autoRoll && !s.players[s.turn].ai) s.deadline = Math.min(s.deadline, t + AUTO_PACE);   // catch up if nobody checked in for a while
+        continue;
+      }
       if (s.deadline && now >= s.deadline) { if (s.setup.autoRoll) doRoll(s, events, now, rng, true, null); else skipTurn(s, events, now, rng); continue; }
     } else if (s.phase === 'trade') {
       if (s.players.every(q => q.done) || (s.deadline && now >= s.deadline)) {

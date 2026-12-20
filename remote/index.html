@@ -530,7 +530,7 @@ const setup = { np: 3, seats: [
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: 'Ada', ai: true, phone: '' },
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' },
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }],
-  cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, mood: 'balanced', shorts: false, family: null, invite: true };
+  cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, turnTexts: true, mood: 'balanced', shorts: false, family: null, invite: true };
 
 /* ---------- the host's opted-in people list (unlocked by a private link on the host's own devices) ---------- */
 (() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { store.set('cb_hostkey', m[1]); history.replaceState(null, '', location.pathname + location.search); } })();
@@ -568,6 +568,7 @@ function showHome() {
   <label class="chk" for="shorts"><input type="checkbox" id="shorts"> Allow short selling (betting a stock will fall). Off by default. <a href="#shorthelp" data-act="shorthelp" style="color:var(--brass2)">How it works</a></label>
   <div id="shortHelp" class="note" hidden>${SHORT_HELP}</div>
   <div id="famBox"></div>
+  <label class="chk" for="turnTexts"><input type="checkbox" id="turnTexts"> Text players on every turn and trading break. Turn this off to keep texting costs down: people still get the invite and "game started" texts, and they check the game page for their turns.</label>
   <label class="chk" for="quiet"><input type="checkbox" id="quiet"> Quiet hours: no texts, and timers pause, whenever it's 10 PM to 8 AM in any US time zone (play window about 11 AM to 10 PM Eastern, 8 AM to 7 PM Pacific)</label>
   <div id="homeErr"></div>
   <button class="big" id="createBtn">Create the game and get links</button>`;
@@ -594,7 +595,7 @@ function renderSetupPeople() {
     <select data-f="ai" data-i="${i}" aria-label="Seat ${i + 1} is played by" ${i === 0 ? 'disabled' : ''}><option value="h" ${!s.ai ? 'selected' : ''}>Human</option><option value="c" ${s.ai ? 'selected' : ''}>Computer</option></select>
   </div>`).join('');
   ['cash','rounds','days','turnHours','tradeHours','mood'].forEach(k => $(k).value = setup[k]);
-  $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts; $('invite').checked = setup.invite;
+  $('quiet').checked = setup.quiet; $('turnTexts').checked = setup.turnTexts !== false; $('shorts').checked = setup.shorts; $('invite').checked = setup.invite;
   famBox();
   const pn = document.querySelector('#home .note.phones'); if (pn) pn.hidden = true;
 }
@@ -628,7 +629,7 @@ function renderSetup() {
     <input class="ph" data-f="phone" data-i="${i}" type="tel" inputmode="tel" value="${esc(s.phone)}" placeholder="Mobile (optional)" ${s.ai ? 'hidden' : ''} autocomplete="off" aria-label="Seat ${i + 1} mobile number">
   </div>`).join('');
   ['cash','rounds','days','turnHours','tradeHours','mood'].forEach(k => $(k).value = setup[k]);
-  $('quiet').checked = setup.quiet; $('shorts').checked = setup.shorts; $('invite').checked = setup.invite;
+  $('quiet').checked = setup.quiet; $('turnTexts').checked = setup.turnTexts !== false; $('shorts').checked = setup.shorts; $('invite').checked = setup.invite;
   famBox();
 }
 $('home').addEventListener('click', async e => {
@@ -657,6 +658,7 @@ $('home').addEventListener('input', e => {
   else if (t.id === 'mood') setup.mood = t.value;
   else if (['cash','rounds','days','turnHours','tradeHours'].includes(t.id)) setup[t.id] = +t.value;
   else if (t.id === 'quiet') setup.quiet = t.checked;
+  else if (t.id === 'turnTexts') setup.turnTexts = t.checked;
   else if (t.id === 'shorts') setup.shorts = t.checked;
   else if (t.id === 'invite') setup.invite = t.checked;
   else if (t.id === 'family') { setup.family = t.value; famBox(); }
@@ -689,7 +691,7 @@ async function createGame(btn) {
     const gameTitle = (setup.gameName || '').trim().slice(0, 40) || `${names[0]}'s game`;
     const r = await play('create', {
       name: gameTitle, family_host: setup.family || null, family_name: setup.family ? null : (setup.famName || '').trim() || null,
-      setup: { shorts: setup.shorts, mood: setup.mood, cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
+      setup: { shorts: setup.shorts, mood: setup.mood, cash: setup.cash, rounds: setup.rounds, days: setup.days, turnHours: setup.turnHours, tradeHours: setup.tradeHours, quiet: setup.quiet, turnTexts: setup.turnTexts !== false, tz: Intl.DateTimeFormat().resolvedOptions().timeZone },
       invite: setup.invite,
       host_key: PEOPLE ? store.get('cb_hostkey', null) : null,
       players: seats.map((s, i) => PEOPLE && !s.ai ? { pid: s.pid, name: (s.name || '').trim() || null, ai: false } : { name: names[i], ai: s.ai, phone: s.ai ? null : s.phone.trim() || null })
@@ -1043,7 +1045,8 @@ async function poll() {
   const idle = Date.now() - quietSince > 10 * 60e3 && !isLive();
   pollTimer = setTimeout(async () => {
     if (isLive() && TOKEN) rpc('i_am_here', { p_token: TOKEN }).catch(() => {});
-    if (TOKEN && G?.status === 'active' && S?.deadline && Date.now() > S.deadline + 3000 && Date.now() - lastNudge > 20e3) { lastNudge = Date.now(); play('nudge', { token: TOKEN }).catch(() => {}); }
+    const autoTurn = S?.phase === 'roll' && S.players[S.turn]?.autoRoll;
+    if (TOKEN && G?.status === 'active' && S?.deadline && Date.now() > S.deadline + (autoTurn ? 500 : 3000) && Date.now() - lastNudge > (autoTurn ? 3e3 : 20e3)) { lastNudge = Date.now(); play('nudge', { token: TOKEN }).catch(() => {}); }
     if (!busy && !replaying) {   // keeps checking even on another tab, so the your-turn bell can ring
       try {
         const v = await rpc('game_version', { p_token: TOKEN });
@@ -1052,7 +1055,7 @@ async function poll() {
       } catch {}
     }
     poll();
-  }, idle ? 60e3 : 10e3);
+  }, idle ? 60e3 : (document.visibilityState === 'visible' && S?.phase === 'roll' && S.players[S.turn]?.autoRoll) ? 2e3 : 10e3);
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && TOKEN) { quietSince = Date.now(); poll(); } });
 
@@ -1119,7 +1122,7 @@ function renderRoll() {
   $('rollTitle').textContent = `Market day ${S.session}`;
   const r = $('res'); r.textContent = S.lastRoll ? S.lastRoll.text : 'Each hole is 5¢. Dividends pay only when the peg is at or above par.'; r.className = 'res';
   if (S.lastRoll && !busy) S.lastRoll.faces.forEach((f, d) => setCube(d, f, false));
-  if (mine) {
+  if (mine && !p.autoRoll) {
     const tk = `${G.id || G.code}-${S.session}-${S.rollsLeft}`; if (turnKey !== tk) { if (turnKey !== null) yourTurnAlert(); turnKey = tk; }
     if (!tauntOpts.length) tauntOpts = tauntOptions(vars(), 4, seen);
     $('rollCtl').innerHTML = `<div class="taunts"><span class="lbl">Say something as you roll (optional)</span>${tauntOpts.map((t, i) => `<button data-taunt="${i}" class="${taunt === t ? 'on' : ''}">${esc(t.text)}</button>`).join('')}<button data-act="moreTaunts" aria-label="Show different lines">↻ More</button></div>
@@ -1128,7 +1131,7 @@ function renderRoll() {
     $('rollSub').textContent = S.deadline ? (S.setup.autoRoll ? `Roll by ${when(S.deadline)}, or the game rolls for you.` : `Roll by ${when(S.deadline)}, or your turn is skipped (no penalty).`) : '';
   } else {
     $('rollCtl').innerHTML = `<div class="wait"><p>Waiting on</p><p class="who">${esc(p.name)}${p.ai ? ' (computer)' : p.autoRoll ? ' (rolls automatically)' : ''}</p></div>`;
-    $('rollSub').textContent = G.status !== 'active' ? '' : S.deadline ? `${S.setup.autoRoll ? 'The game rolls for them' : 'Their turn is skipped'} at ${when(S.deadline)} if they haven't rolled. You can close this page. Come back anytime and the game will catch you up.` : '';
+    $('rollSub').textContent = G.status !== 'active' ? '' : p.autoRoll ? (S.turn === ME.seat ? 'You have "Roll for me" on, so the game rolls for you in a few seconds.' : 'The game rolls for them in a few seconds.') : S.deadline ? `${S.setup.autoRoll ? 'The game rolls for them' : 'Their turn is skipped'} at ${when(S.deadline)} if they haven't rolled. You can close this page. Come back anytime and the game will catch you up.` : '';
   }
 }
 // Drop to the biggest lot the player can still afford (e.g. $500 left of cheap stock → 500), so Buy buttons stay usable.

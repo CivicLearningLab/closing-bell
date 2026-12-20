@@ -122,6 +122,7 @@ async function notify(g: any, state: any, p: any, kind: string) {
   const body = await messageFor(kind, state, p, g.name);
   const base = { game_id: g.id, player_id: p.id, kind, body };
   if (!p.phone) return void await sb.from('notifications').insert({ ...base, status: 'no_phone' });
+  if (state.setup?.turnTexts === false && ['turn', 'trade', 'warn', 'end'].includes(kind)) return void await sb.from('notifications').insert({ ...base, status: 'disabled' });
   // they're on the game page right now: no text needed (saves money)
   if (kind !== 'invite' && p.live_at && Date.now() - new Date(p.live_at).getTime() < 40e3) return void await sb.from('notifications').insert({ ...base, status: 'skipped_live' });
   const { count } = await sb.from('notifications').select('id', { count: 'exact', head: true }).eq('player_id', p.id).in('status', ['sent', 'queued']);
@@ -183,6 +184,7 @@ async function create(b: any, extra: any = {}) {
     quietStart: s.quiet === false ? null : 22, quietEnd: s.quiet === false ? null : 8, allUS: s.quiet !== false,
     tz: typeof s.tz === 'string' && s.tz.length < 60 ? s.tz : 'America/Chicago',
     shorts: !!s.shorts,
+    turnTexts: s.turnTexts !== false,   // off = only invite / game-started texts, to keep texting costs down
     autoRoll: s.autoRoll !== false,   // when the roll timer runs out, the server rolls for them (older games skip the turn)
   };
   // family leaderboard: join the family of an earlier game (by its host link) or start a new family
