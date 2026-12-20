@@ -407,6 +407,12 @@ const SFX = (() => {
   };
 })();
 function soundBtnHtml() { return `<button class="sndbtn" id="sndBtn" aria-pressed="${SFX.on}" title="Sound on or off">${SFX.on ? '🔊 Sound on' : '🔈 Sound off'}</button>`; }
+document.addEventListener('click', async e => {
+  const r = e.target.closest('[data-remind]'); if (!r) return;
+  const host = new URLSearchParams(location.search).get('h'); r.disabled = true; r.textContent = 'Sending…';
+  try { const x = await play('remind', { host_token: host, seat: +r.dataset.remind }); toast(x.status === 'sent' ? 'Reminder sent.' : x.status === 'queued' ? 'Reminder queued until quiet hours end.' : x.status === 'skipped_live' ? "They're on the game page right now, so no text was needed." : 'Reminder could not be texted (' + (x.status || 'unknown') + ').'); showLinks(host); }
+  catch (err) { toast(err.message); r.disabled = false; r.textContent = 'Send reminder'; }
+});
 document.addEventListener('click', e => { if (e.target.id === 'renameBtn') { const f = $('renameForm'); f.hidden = !f.hidden; if (!f.hidden) $('renameIn').select(); } });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'renameForm') return; e.preventDefault();
@@ -663,7 +669,7 @@ async function showLinks(host) {
    <p class="lead">Game code <b>${esc(d.code)}</b> · ${({ active: 'in progress', finished: 'finished', abandoned: 'ended early', lobby: `waiting for replies until ${when(new Date(d.invite_deadline).getTime())}` })[d.status] || esc(d.status)}. Send each person <b>their own</b> link: whoever opens a link plays that seat. Bookmark this page to get back to these links.</p>
    ${d.sms_enabled ? '' : '<p class="note">Automatic turn texts aren\'t switched on yet (waiting for carrier approval). Until then, the game doesn\'t text anyone, so tap <b>Text link</b> to send each link from your phone.</p>'}
    <ul class="links">${d.players.map(p => p.is_bot ? `<li class="bot">${esc(p.name)} · computer player</li>` : `<li>
-     <span class="who">${esc(p.name)}${p === first ? '<span class="you">you</span>' : ''}${p.phone_last4 ? (p.joined ? '<span class="pill ok">texts on</span>' : '<span class="pill wait">needs to text JOIN</span>') : ''}${p === first ? '' : ({ pending: '<span class="pill wait">invited, no reply yet</span>', yes: d.status === 'lobby' ? '<span class="pill ok">joined</span>' : '', no: '<span class="pill">passed</span>', expired: '<span class="pill">didn\'t answer</span>' })[p.rsvp] || ''}<small>${esc(link(p.token))}</small></span>
+     <span class="who">${esc(p.name)}${p === first ? '<span class="you">you</span>' : ''}${p.phone_last4 ? (p.joined ? '<span class="pill ok">texts on</span>' : '<span class="pill wait">needs to text JOIN</span>') : ''}${p === first ? '' : ({ pending: `<span class="pill wait">invited, no reply yet</span>${d.status === 'lobby' && p.phone_last4 ? (p.reminded ? '<span class="pill">reminder sent</span>' : Date.now() - new Date(d.created_at).getTime() >= 10 * 60e3 ? `<button data-remind="${p.seat}" style="font-size:13px;min-height:30px;padding:0 10px;margin-left:6px">Send reminder</button>` : '<span class="pill">reminder available 10 min after invite</span>') : ''}`, yes: d.status === 'lobby' ? '<span class="pill ok">joined</span>' : '', no: '<span class="pill">passed</span>', expired: '<span class="pill">didn\'t answer</span>' })[p.rsvp] || ''}<small>${esc(link(p.token))}</small></span>
      <button data-copy="${esc(link(p.token))}">Copy</button>
      ${p === first ? `<a class="big" style="display:grid;place-items:center;text-decoration:none;min-height:44px;width:auto;padding:0 14px;font-size:15px" href="${esc(link(p.token))}">Play</a>` : `<a class="btnlink" href="sms:?&body=${encodeURIComponent(`You're invited to a Closing Bell game! Your private link: ${link(p.token)}`)}">Text link</a>`}
    </li>`).join('')}</ul>

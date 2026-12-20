@@ -105,6 +105,8 @@ async function messageFor(kind: string, state: any, p: any) {
   const link = `${base}?p=${p.token}`, tz = state.setup.tz || 'America/Chicago';
   if (kind === 'invite') { const host = state.players.find((x: any, i: number) => i === (state.hostSeat ?? 0))?.name || 'Someone';
     return `Closing Bell: ${host} invited you to a game. Reply YES to join or NO to pass, or open ${link} If you don't answer by ${fmtTime(state.inviteDeadline, tz)}, the game starts without you. Reply STOP to opt out.`; }
+  if (kind === 'remind') { const host = state.players[state.hostSeat ?? 0]?.name || 'The host';
+    return `Closing Bell: Reminder: ${host} invited you to a game. Reply YES to join or NO to pass, or open ${link} The game starts at ${fmtTime(state.inviteDeadline, tz)} without you if you don't answer. Reply STOP to opt out.`; }
   if (kind === 'start') return `Closing Bell: Your game has started! Trading is open until ${fmtTime(state.deadline, tz)}. Pick your stocks: ${link} Reply STOP to opt out.`;
   if (kind === 'turn') return `Closing Bell: It's your turn to roll, ${p.name}. Market day ${state.session} of ${state.setup.days}. Play here: ${link} Reply STOP to opt out.`;
   if (kind === 'trade') return `Closing Bell: The market has closed and trading is open until ${fmtTime(state.deadline, tz)}. Make your trades: ${link} Reply STOP to opt out.`;
@@ -352,6 +354,20 @@ Deno.serve(async req => {
       }
       case 'rematch': return json(await rematch(b));
       case 'rsvp': return json(await rsvp(b));
+      case 'remind': {   // host re-sends an invite to someone who hasn't answered (10+ minutes after the invite, once per person)
+        if (!/^[0-9a-f-]{36}$/i.test(b.host_token || '')) throw new UserError('Invalid host link');
+        const { data: g } = await sb.from('games').select('*').eq('host_token', b.host_token).maybeSingle();
+        if (!g) throw new UserError('Invalid host link');
+        if (g.status !== 'lobby') throw new UserError('This game has already started');
+        if (Date.now() - new Date(g.created_at).getTime() < 10 * 60e3) throw new UserError('You can send a reminder 10 minutes after the invite.');
+        const { data: p } = await sb.from('players').select('*').eq('game_id', g.id).eq('seat', Math.trunc(+b.seat)).maybeSingle();
+        if (!p || p.is_bot || p.rsvp !== 'pending') throw new UserError('They have already answered.');
+        const { count } = await sb.from('notifications').select('id', { count: 'exact', head: true }).eq('player_id', p.id).eq('kind', 'remind');
+        if (count) throw new UserError('You already sent them a reminder.');
+        await notify(g, g.state, p, 'remind');
+        const { data: n } = await sb.from('notifications').select('status').eq('player_id', p.id).eq('kind', 'remind').order('created_at', { ascending: false }).limit(1);
+        return json({ ok: true, status: n?.[0]?.status || null });
+      }
       case 'start_now': {
         if (!/^[0-9a-f-]{36}$/i.test(b.host_token || '')) throw new UserError('Invalid host link');
         const { data: hg } = await sb.from('games').select('id').eq('host_token', b.host_token).maybeSingle();
