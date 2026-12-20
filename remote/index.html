@@ -311,9 +311,10 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
 .mine li{margin:4px 0}.mine small{color:var(--mute)}.mine button{min-height:30px;font-size:13px;padding:0 10px;margin-left:6px}
 .chatbtn{position:fixed;right:16px;bottom:16px;z-index:40;box-shadow:0 6px 18px rgba(0,0,0,.5);background:var(--brass);color:#24130a;font-weight:700;border-color:var(--brass2)}
 .chatbtn:hover:not(:disabled){background:var(--brass2)}
-.chat{position:fixed;right:16px;bottom:72px;z-index:40;width:min(360px,calc(100vw - 32px));max-height:min(520px,70vh);display:flex;flex-direction:column;padding:12px}
+.chat{display:flex;flex-direction:column;padding:12px}
 .chat h2{font-size:24px;color:var(--brass2)}
-.chat ol{list-style:none;margin:8px 0;padding:0;overflow:auto;flex:1;font-size:15px}
+.chat ol{list-style:none;margin:8px 0;padding:0;overflow:auto;max-height:260px;font-size:15px}
+.chat li.empty{color:var(--mute);border-top:0}
 .chat li{padding:5px 0;border-top:1px solid rgba(217,173,82,.14)}
 .chat li b{color:var(--brass2)}
 .chat li small{color:var(--mute);margin-left:4px}
@@ -373,14 +374,13 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
    <div class="panel" id="tradeArea" hidden></div>
    <div class="panel" id="endArea" hidden></div>
    <div class="panel autop" id="autoArea" hidden><label class="chk"><input type="checkbox" id="autoRollMe"> 🎲 Roll for me automatically</label><p class="sub" id="autoSub"></p></div>
+   <div class="panel chat" id="chat" hidden><h2>Table talk</h2><ol id="chatLog"><li class="empty">No messages yet. Say hi to the table.</li></ol><form id="chatForm"><input id="chatIn" maxlength="500" placeholder="Say something to the table" autocomplete="off" aria-label="Message"><button>Send</button></form></div>
   </div>
   <div class="panel log"><h2>Market log</h2><ol id="log"></ol></div>
   <div class="panel fampanel" id="famPanel"></div>
  </div>
 </section>
 </div></main>
-<button class="chatbtn" id="chatBtn" hidden>Table talk</button>
-<div class="panel chat" id="chat" hidden><h2>Table talk</h2><ol id="chatLog"></ol><form id="chatForm"><input id="chatIn" maxlength="500" placeholder="Say something to the table" autocomplete="off" aria-label="Message"><button>Send</button></form></div>
 
 <script type="module">
 import * as E from './engine.js';
@@ -1009,7 +1009,7 @@ async function loadPlayer(token) {
   let d;
   try { d = await rpc('get_game', { p_token: token, p_since_seq: 0 }); }
   catch (e) { $('home').hidden = false; $('home').innerHTML = `<h2>Link not found</h2><p class="lead">This player link doesn't match a game. Check that you opened the whole link from your invitation.</p>`; return; }
-  buildBoard(); $('game').hidden = false; $('chatBtn').hidden = false;
+  buildBoard(); $('game').hidden = false; $('chat').hidden = false;
   setTimeout(() => loadFamily(), 0);
   absorb(d, true);
   liveView();
@@ -1033,7 +1033,6 @@ async function sync(animate = true) {
   if (animate && fresh.some(e => e.kind === 'roll')) await replay(fresh, false);
   liveView(); render();
   if (fresh.length) rpc('mark_seen', { p_token: TOKEN, p_seq: lastSeq }).catch(() => {});
-  if (MSGS.length > prevMsgs && $('chat').hidden) $('chatBtn').textContent = `Table talk (${MSGS.length - prevMsgs} new)`;
   return fresh;
 }
 let pollTimer = null, quietSince = Date.now(), lastInput = Date.now(), lastNudge = 0;
@@ -1272,7 +1271,8 @@ async function sendReaction(seq, body, id) {
   catch (e) { toast(e.message); }
 }
 function renderChat() {
-  $('chatLog').innerHTML = MSGS.map(m => `<li><b>${esc(nameOf(m.player_id))}</b>${m.market_day != null ? `<small>day ${m.market_day}</small>` : ''}<br>${esc(m.body)}</li>`).join('');
+  $('chatLog').innerHTML = MSGS.length ? '' : '<li class="empty">No messages yet. Say hi to the table.</li>';
+  if (MSGS.length) $('chatLog').innerHTML = MSGS.map(m => `<li><b>${esc(nameOf(m.player_id))}</b>${m.market_day != null ? `<small>day ${m.market_day}</small>` : ''}<br>${esc(m.body)}</li>`).join('');
   $('chatLog').scrollTop = 1e6;
 }
 
@@ -1343,7 +1343,6 @@ document.addEventListener('click', e => {
   else if (t.dataset.emo) sendReaction(openPicker, t.dataset.emo);
   else if (t.dataset.temo) { tauntEmoji = tauntEmoji === t.dataset.temo ? null : t.dataset.temo; render(); }
   else if (t.dataset.pick != null) { const o = pickerOpts[+t.dataset.pick]; sendReaction(openPicker, o.text, o.id); }
-  else if (t.id === 'chatBtn') { $('chat').hidden = !$('chat').hidden; $('chatBtn').textContent = $('chat').hidden ? 'Table talk' : 'Close table talk'; if (!$('chat').hidden) { renderChat(); $('chatIn').focus(); } }
 });
 document.addEventListener('submit', async e => {
   e.preventDefault();
