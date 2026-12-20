@@ -555,6 +555,7 @@ async function renderMine() {
   const info = await Promise.all(all.map(g => rpc('host_get_links', { p_host_token: g.host }).catch(() => undefined)));
   // drop games that were ended early or no longer exist; keep finished ones so you can see results
   const rows = all.map((g, i) => ({ g, d: info[i] })).filter(r => r.d === undefined || (r.d && r.d.status !== 'abandoned'));
+  rows.forEach(r => { if (r.d?.name) r.g.name = r.d.name; });   // pick up a rename made on another device
   store.set('cb_games', rows.map(r => r.g));
   const tag = d => !d ? '' : d.status === 'finished' ? ' · <b>finished</b>' : d.status === 'lobby' ? ' · waiting for replies' : ' · in progress';
   $('mine').innerHTML = rows.length ? `<p class="note"><b>Your games on this device:</b></p><ul class="mine">${rows.slice(-8).reverse().map(({ g, d }) =>
