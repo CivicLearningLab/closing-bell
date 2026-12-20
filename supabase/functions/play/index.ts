@@ -176,6 +176,8 @@ async function create(b: any, extra: any = {}) {
   if (list.length < 2) throw new UserError('A game needs 2 to 10 players');
   if (!list.some((p: any) => !p.ai)) throw new UserError('At least one human player is needed');
   const s = b.setup || {};
+  // turn-by-turn texts only in the owner's games (and rematches of them); co-hosts and anyone else: invite / start texts only
+  const owner = extra.owner ?? (typeof b.host_key === 'string' && (await sb.rpc('host_role', { p_key: b.host_key })).data === 'owner');
   const setup = {
     mood: ['balanced', 'bull', 'volatile', 'dividends'].includes(s.mood) ? s.mood : 'balanced',
     cash: [2500, 5000, 10000].includes(+s.cash) ? +s.cash : 5000,
@@ -184,7 +186,7 @@ async function create(b: any, extra: any = {}) {
     quietStart: s.quiet === false ? null : 22, quietEnd: s.quiet === false ? null : 8, allUS: s.quiet !== false,
     tz: typeof s.tz === 'string' && s.tz.length < 60 ? s.tz : 'America/Chicago',
     shorts: !!s.shorts,
-    turnTexts: s.turnTexts !== false,   // off = only invite / game-started texts, to keep texting costs down
+    turnTexts: owner && s.turnTexts !== false,   // off = only invite / game-started texts, to keep texting costs down
     autoRoll: s.autoRoll !== false,   // when the roll timer runs out, the server rolls for them (older games skip the turn)
   };
   // family leaderboard: join the family of an earlier game (by its host link) or start a new family
@@ -365,7 +367,7 @@ async function rematch(b: any) {
     const olds = await loadPlayers(g.id), st = g.settings || {};
     try {
       const r = await create({ name: g.name, invite: true, setup: { ...st, quiet: st.quietStart != null }, players: olds.map((p: any) => ({ name: p.name, ai: p.is_bot, phone: p.phone })) },
-        { family_id: g.family_id || g.id, rematch_of: g.id, hostSeat: me.seat });
+        { family_id: g.family_id || g.id, rematch_of: g.id, hostSeat: me.seat, owner: st.turnTexts !== false });
       hostToken = r.host_token;
       await sb.from('games').update({ state: { ...g.state, rematch: { code: r.code } }, version: g.version + 1 }).eq('id', g.id);
     } catch (e) { if (!(e instanceof Error && e.message === 'REMATCH_EXISTS')) throw e; }
@@ -459,6 +461,32 @@ Deno.serve(async req => {
       case 'split_choice': {   // after a split: keep doubled shares, or take $1.00 a share in cash for half or all of them
         const me = await loadByToken(b.token);
         const r = await mutate(me.game_id, s => ({ state: E.splitChoice(s, me.seat, String(b.k), String(b.choice)), events: [] }));
+        return json({ ok: true, version: r.version });
+      }
+      case 'host_ctl': {   // the host (playing in the game) changes the "roll for me" speed or starts a short countdown
+        const me = await loadByToken(b.token);
+        if (!me.is_host) throw new UserError('Only the host can do that.');
+        const PACE: Record<string, number> = { slow: 8000, normal: 5000, fast: 2000 };
+        const r = await mutate(me.game_id, (s0, now) => {
+          const s = JSON.parse(JSON.stringify(s0)), events: any[] = [], host = s.players[me.seat]?.name || 'The host';
+          if (b.what === 'pace') {
+            const ms = PACE[String(b.v)]; if (!ms) throw new UserError('Pick a speed.');
+            s.setup.autoPace = ms;
+            const cur = s.players[s.turn];
+            if (s.phase === 'roll' && cur?.autoRoll && !cur.ai && s.deadline) s.deadline = Math.min(s.deadline, now + ms);
+          } else if (b.what === 'hurry') {
+            const cur = s.players[s.turn];
+            if (s.phase === 'roll') {
+              if (!cur || cur.ai || cur.autoRoll) throw new UserError('The game is already rolling for them.');
+              s.deadline = Math.min(s.deadline || Infinity, now + 30e3);
+              events.push({ kind: 'announce', payload: { text: `${host} started a 30-second countdown. ${cur.name}, roll now or ${s.setup.autoRoll ? 'the game rolls for you' : 'your turn is skipped'}.` } });
+            } else if (s.phase === 'trade') {
+              s.deadline = Math.min(s.deadline || Infinity, now + 60e3);
+              events.push({ kind: 'announce', payload: { text: `${host} started a 1-minute countdown. Trading closes in one minute.` } });
+            } else throw new UserError('Nothing to hurry right now.');
+          } else throw new UserError('Unknown host action');
+          return { state: s, events };
+        });
         return json({ ok: true, version: r.version });
       }
       case 'rematch': return json(await rematch(b));

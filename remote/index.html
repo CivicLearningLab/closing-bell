@@ -69,6 +69,7 @@ label{display:block;font-size:14px;color:var(--mute);margin-bottom:5px;font-weig
 label.chk{display:flex;align-items:center;gap:10px;font-size:15px;color:var(--ink);margin:0 0 16px;min-height:44px;cursor:pointer}
 .splitcard{border:1px solid var(--brass);border-radius:10px;padding:10px 12px;margin:10px 0;background:rgba(200,160,80,.08)}.splitcard>b{display:inline-flex;align-items:center;gap:6px;vertical-align:middle}.splitcard small{display:block;color:var(--mute);margin-top:6px}
 .splitopts{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.splitopts button{flex:1 1 150px;min-height:40px;font-size:14px}
+.autop{margin-top:12px;padding-top:10px;border-top:1px solid rgba(217,173,82,.18)}
 .autop label.chk{margin:0}.autop .sub{margin:4px 0 0}
 label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:var(--brass);margin:0}
 .how{margin-top:22px;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
@@ -77,7 +78,13 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 
 
 .table{display:grid;gap:18px;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);grid-template-areas:"seats seats" "race race" "board side" "log side" "fam side";align-items:start}
-@media(max-width:900px){.table{grid-template-columns:minmax(0,1fr);grid-template-areas:"seats" "race" "side" "board" "log" "fam"}}
+#newsArea{order:1}#lobbyArea{order:2}#rollArea{order:3}#tradeArea{order:4}#endArea{order:5}#chat{order:6}#hostCtl{order:7}
+.hostctl h2{font-size:22px}.hostctl .row{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 10px}.hostctl .row button.on{background:var(--brass);color:#24130a;border-color:var(--brass2)}.hostctl .sub{margin:0}
+.cdpill{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:60;background:#4a1c17;border:2px solid #e0663f;color:#ffe2d6;border-radius:999px;padding:8px 18px;font-weight:700;font-size:18px;box-shadow:0 6px 18px rgba(0,0,0,.5);white-space:nowrap}
+.cdpill.urgent{animation:cdp 1s infinite}@keyframes cdp{50%{background:#7a2318}}
+/* phones: dice sit right above the board, trading above the board, Table Talk at the very bottom */
+@media(max-width:900px){.table{display:flex;flex-direction:column;align-items:stretch}.side{display:contents}
+ .seats{order:1}.race{order:2}#newsArea{order:3}#lobbyArea{order:4}#tradeArea{order:5}#endArea{order:6}#rollArea{order:7}.boardbox{order:8}.log{order:9}.fampanel{order:10}#hostCtl{order:11}#chat{order:12}}
 .fampanel{grid-area:fam}.fampanel:empty{display:none}
 /* seats */
 .seats{grid-area:seats;display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px}
@@ -237,6 +244,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .lead{color:var(--mute);margin:8px 0 18px;max-width:62ch}
 .linkbtn{min-height:0;padding:0;border:0;background:none;color:var(--brass2);text-decoration:underline;font:inherit;cursor:pointer}
 details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:8px 12px}details.names summary{cursor:pointer;font-weight:600}
+.cohost{margin:6px 0}#cohostForm{grid-template-columns:1fr auto}#cohostNew input{width:100%;margin:4px 0}
 .nameit{display:grid;grid-template-columns:4em 1fr auto;gap:6px;align-items:center;margin-top:6px}
 .rsvp{list-style:none;padding:0;margin:10px 0 14px;display:grid;gap:6px}
 .rsvp li{background:var(--deep);border-radius:10px;padding:8px 12px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
@@ -345,6 +353,7 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
 <body>
 <header><div class="wrap"><h1>Closing Bell <small id="gameTitle"></small></h1><div class="hdr"><div id="status">Remote play</div><a class="sndbtn homelink" id="homeLink" href="./" hidden>🏠 Main screen</a><span id="sndWrap"></span></div></div></header>
 <div class="tape" aria-hidden="true"><div id="tape"></div></div>
+<div class="cdpill" id="cdPill" hidden></div>
 <div class="replaybar" id="replaybar" hidden><div class="wrap"><span id="replayText"><b>Catching you up</b></span><button id="skipBtn">Skip replay</button></div></div>
 
 <main><div class="wrap">
@@ -370,10 +379,11 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
     <p class="res" id="res"></p>
     <div id="rollCtl"></div>
     <p class="sub" id="rollSub"></p>
+    <div class="autop" id="autoArea" hidden><label class="chk"><input type="checkbox" id="autoRollMe"> 🎲 Roll for me automatically</label><p class="sub" id="autoSub"></p></div>
    </div>
    <div class="panel" id="tradeArea" hidden></div>
    <div class="panel" id="endArea" hidden></div>
-   <div class="panel autop" id="autoArea" hidden><label class="chk"><input type="checkbox" id="autoRollMe"> 🎲 Roll for me automatically</label><p class="sub" id="autoSub"></p></div>
+   <div class="panel hostctl" id="hostCtl" hidden></div>
    <div class="panel chat" id="chat" hidden><h2>Table talk</h2><ol id="chatLog"><li class="empty">No messages yet. Say hi to the table.</li></ol><form id="chatForm"><input id="chatIn" maxlength="500" placeholder="Say something to the table" autocomplete="off" aria-label="Message"><button>Send</button></form></div>
   </div>
   <div class="panel log"><h2>Market log</h2><ol id="log"></ol></div>
@@ -530,15 +540,17 @@ const setup = { np: 3, seats: [
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: 'Ada', ai: true, phone: '' },
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' },
   { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }, { name: '', ai: false, phone: '' }],
-  cash: 5000, rounds: 2, days: 6, turnHours: 2, tradeHours: 8, quiet: true, turnTexts: true, mood: 'balanced', shorts: false, family: null, invite: true };
+  cash: 5000, rounds: 2, days: 6, turnHours: 0.05, tradeHours: 0.1666667, quiet: true, turnTexts: true, mood: 'balanced', shorts: false, family: null, invite: true };
 
 /* ---------- the host's opted-in people list (unlocked by a private link on the host's own devices) ---------- */
 (() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { store.set('cb_hostkey', m[1]); history.replaceState(null, '', location.pathname + location.search); } })();
 let PEOPLE = null;   // [{pid, name, last4}] once unlocked
+let HOSTROLE = null, COHOSTS = null;   // 'owner' (turn texts, can make co-hosts) or 'cohost' (start texts only)
 const personLabel = x => x.name ? `${x.name} (···${x.last4})` : `No name yet (···${x.last4})`;
 async function loadPeople() {
   const key = store.get('cb_hostkey', null); if (!key) return null;
   try { PEOPLE = await rpc('people_list', { p_key: key }); } catch (e) { if (/Not allowed/.test(e.message)) store.set('cb_hostkey', null); PEOPLE = null; }
+  try { HOSTROLE = PEOPLE ? await rpc('host_role', { p_key: key }) : null; } catch { HOSTROLE = null; }
   return PEOPLE;
 }
 function showHome() {
@@ -553,6 +565,7 @@ function showHome() {
   <label>How many seats?</label>
   <div class="seg" id="np"></div>
   <div id="people"></div>
+  <div id="cohostBox"></div>
   <div id="seatRows" style="margin-top:10px"></div>
   <p class="note phones">Phone numbers are optional, and only you see them. Once turn texts are switched on, each person signs up once on the <a href="../sms.html#signup" style="color:var(--brass2)">text sign-up page</a> or texts <b>JOIN</b> to <b>(931) 465-3875</b>. Until then, you send each person their link yourself.</p>
   <div class="opts">
@@ -568,7 +581,7 @@ function showHome() {
   <label class="chk" for="shorts"><input type="checkbox" id="shorts"> Allow short selling (betting a stock will fall). Off by default. <a href="#shorthelp" data-act="shorthelp" style="color:var(--brass2)">How it works</a></label>
   <div id="shortHelp" class="note" hidden>${SHORT_HELP}</div>
   <div id="famBox"></div>
-  <label class="chk" for="turnTexts"><input type="checkbox" id="turnTexts"> Text players on every turn and trading break. Turn this off to keep texting costs down: people still get the invite and "game started" texts, and they check the game page for their turns.</label>
+  <label class="chk" for="turnTexts" id="turnTextsRow"><input type="checkbox" id="turnTexts"> Text players on every turn and trading break. Turn this off to keep texting costs down: people still get the invite and "game started" texts, and they check the game page for their turns.</label>
   <label class="chk" for="quiet"><input type="checkbox" id="quiet"> Quiet hours: no texts, and timers pause, whenever it's 10 PM to 8 AM in any US time zone (play window about 11 AM to 10 PM Eastern, 8 AM to 7 PM Pacific)</label>
   <div id="homeErr"></div>
   <button class="big" id="createBtn">Create the game and get links</button>`;
@@ -616,7 +629,37 @@ async function renderMine() {
   $('mine').innerHTML = rows.length ? `<p class="note"><b>Your games on this device:</b></p><ul class="mine">${rows.slice(-8).reverse().map(({ g, d }) =>
     `<li><a href="${g.me ? `?p=${esc(g.me)}` : `?h=${esc(g.host)}`}">${esc(g.name)}</a> <small>· started ${new Date(g.at).toLocaleDateString()}${tag(d)} · <a href="?h=${esc(g.host)}" style="color:var(--brass2)">host page</a></small><button data-forget="${esc(g.host)}" aria-label="Remove ${esc(g.name)} from this list">Remove</button></li>`).join('')}</ul>` : '';
 }
+// Co-hosts: the owner gives trusted people their own private link. Their games use the people list but send only invite / start texts.
+async function renderCohosts() {
+  const box = $('cohostBox'); if (!box) return; box.dataset.done = '1';
+  const row = $('turnTextsRow'); if (row) row.hidden = HOSTROLE !== 'owner';
+  if (HOSTROLE === 'cohost') { box.innerHTML = '<p class="note" style="margin:8px 0">You can host with the signed-up list. Your games send the invite and "game started" texts only, so players check the game page for their turns.</p>'; return; }
+  if (HOSTROLE !== 'owner') { box.innerHTML = ''; return; }
+  if (!COHOSTS) { try { COHOSTS = await rpc('cohost_list', { p_key: store.get('cb_hostkey', '') }); } catch { COHOSTS = []; } }
+  box.innerHTML = `<details class="names"><summary>Co-hosts: let others host games (${COHOSTS.filter(c => c.active).length})</summary>
+    <p class="note">Give someone their own private link so they can start games and pick people from this list without you. Their games send only the invite and "game started" texts, never turn texts. Send the link only to that person.</p>
+    ${COHOSTS.map(c => `<div class="cohost"><b>${esc(c.name)}</b> ${c.active ? '' : '<small>(turned off)</small>'} <button class="linkbtn" data-cohost="${c.id}" data-on="${c.active ? 0 : 1}">${c.active ? 'Turn off' : 'Turn back on'}</button></div>`).join('')}
+    <form id="cohostForm" class="nameit"><input id="cohostName" maxlength="30" placeholder="Their name" aria-label="Co-host name"><button>Make a link</button></form>
+    <div id="cohostNew"></div></details>`;
+}
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'cohostForm') return; e.preventDefault();
+  const name = $('cohostName').value.trim(); if (!name) return;
+  try {
+    const k = await rpc('cohost_create', { p_key: store.get('cb_hostkey', ''), p_name: name });
+    const url = `${location.origin}${location.pathname}#key=${k}`;
+    COHOSTS = null; await renderCohosts(); $('cohostBox').querySelector('details').open = true;
+    $('cohostNew').innerHTML = `<p class="note">Private link for <b>${esc(name)}</b>. Copy it now; it won't be shown again.</p><input readonly value="${esc(url)}" onfocus="this.select()"> <button class="linkbtn" data-copyco="${esc(url)}">Copy</button>`;
+  } catch (err) { toast(err.message); }
+});
+document.addEventListener('click', async e => {
+  const c = e.target.closest('[data-cohost]');
+  if (c) { e.preventDefault(); try { await rpc('cohost_set', { p_key: store.get('cb_hostkey', ''), p_id: c.dataset.cohost, p_active: c.dataset.on === '1' }); COHOSTS = null; await renderCohosts(); $('cohostBox').querySelector('details').open = true; } catch (err) { toast(err.message); } }
+  const cp = e.target.closest('[data-copyco]');
+  if (cp) { e.preventDefault(); navigator.clipboard?.writeText(cp.dataset.copyco).then(() => toast('Copied.'), () => toast('Select the link and copy it.')); }
+});
 function renderSetup() {
+  if (!$('cohostBox')?.dataset.done) renderCohosts();
   $('np').innerHTML = [2,3,4,5,6,7,8,9,10].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
   const ppl = store.get('cb_people', []), used = new Set(setup.seats.slice(0, setup.np).map(x => x.name.trim().toLowerCase()));
   if (PEOPLE) return renderSetupPeople();
@@ -994,12 +1037,10 @@ async function replay(list, intro) {
   if (!show.some(e => e.kind === 'roll')) return;
   replaying = true; fast = false;
   $('replaybar').hidden = !intro; $('replayText').innerHTML = `<b>Catching you up:</b> ${show.filter(e => e.kind === 'roll').length} roll${show.filter(e => e.kind === 'roll').length === 1 ? '' : 's'} since you were here`;
-  if (innerWidth < 900) document.querySelector('.boardbox').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' });
   const firstRoll = show.find(e => e.kind === 'roll');
   const idx = show.indexOf(firstRoll);
   for (const ev of show.slice(idx)) await animateEvent(ev);
   fast = false; replaying = false; $('replaybar').hidden = true;
-  if (innerWidth < 900) $('rollArea').closest('.side').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
 }
 $('skipBtn').addEventListener('click', () => { fast = true; });
 
@@ -1103,7 +1144,7 @@ function render() {
   const canAuto = G.status === 'active' && S.phase !== 'end' && me && !me.ai;
   $('autoArea').hidden = !canAuto;
   if (canAuto) { $('autoRollMe').checked = !!me.autoRoll; $('autoSub').textContent = me.autoRoll ? "The game rolls for you as soon as it's your turn, and you won't get turn texts. You still pick your stocks when trading opens." : "Turn this on if you'd rather not wait around to roll. You'll still trade."; }
-  renderNews(); renderLog(); renderChat();
+  renderNews(); renderLog(); renderChat(); renderHost(); tickCountdown();
   $('famPanel').hidden = S.phase === 'end';
 }
 function vars(extra = {}) { return { ...E.tauntVars(S, ME.seat), ...extra }; }
@@ -1294,6 +1335,40 @@ async function doTrade(k, q, isUndo, isShort) {
     busy = false; await sync(false); autoLot(); render();
   } catch (e) { busy = false; toast(e.message); await sync(false).catch(() => {}); }
 }
+// ---------- host controls: auto-roll speed and short "hurry up" countdowns ----------
+const PACES = [['slow', 'Relaxed', 8000], ['normal', 'Normal', 5000], ['fast', 'Fast', 2000]];
+function renderHost() {
+  const box = $('hostCtl');
+  if (!ME?.is_host || G.status !== 'active' || S.phase === 'end') { box.hidden = true; return; }
+  box.hidden = false;
+  const pace = S.setup.autoPace ?? 5000, cur = S.players[S.turn];
+  const canRoll = S.phase === 'roll' && cur && !cur.ai && !cur.autoRoll && !(S.deadline && S.deadline - Date.now() <= 30e3);
+  const canTrade = S.phase === 'trade' && !(S.deadline && S.deadline - Date.now() <= 60e3);
+  box.innerHTML = `<h2>Host controls</h2>
+    <p class="sub">"Roll for me" speed</p>
+    <div class="row">${PACES.map(([k, l, ms]) => `<button data-host="pace" data-v="${k}" class="${pace === ms ? 'on' : ''}" ${busy ? 'disabled' : ''}>${l} (${ms / 1000}s)</button>`).join('')}</div>
+    <div class="row">${S.phase === 'roll' ? `<button data-host="hurry" ${canRoll && !busy ? '' : 'disabled'}>⏱ Give ${esc(cur?.name || '')} 30 seconds to roll</button>` : ''}${S.phase === 'trade' ? `<button data-host="hurry" ${canTrade && !busy ? '' : 'disabled'}>⏱ Close trading in 1 minute</button>` : ''}</div>
+    <p class="sub">Everyone sees the countdown. When it runs out, the game rolls for them or closes trading.</p>`;
+}
+async function doHost(what, v) {
+  if (busy) return; busy = true; render();
+  try { await play('host_ctl', { token: TOKEN, what, v }); busy = false; toast(what === 'pace' ? 'Speed changed.' : 'Countdown started.'); await sync(false); render(); }
+  catch (e) { busy = false; toast(e.message); await sync(false).catch(() => {}); render(); }
+}
+// A countdown everyone can see once a deadline is close (5 minutes or less)
+function tickCountdown() {
+  const pill = $('cdPill');
+  if (!S || G?.status !== 'active' || !S.deadline || replaying || (S.phase !== 'roll' && S.phase !== 'trade')) { pill.hidden = true; return; }
+  const cur = S.players[S.turn];
+  if (S.phase === 'roll' && (cur?.ai || cur?.autoRoll)) { pill.hidden = true; return; }
+  const left = Math.max(0, Math.ceil((S.deadline - Date.now()) / 1000));
+  if (left > 300) { pill.hidden = true; return; }
+  const mm = Math.floor(left / 60), ss = String(left % 60).padStart(2, '0');
+  const who = S.phase === 'trade' ? 'Trading closes' : S.turn === ME?.seat ? 'Your roll' : `${cur.name}'s roll`;
+  pill.textContent = left ? `⏱ ${who}: ${mm}:${ss}` : `⏱ ${who}: time's up`;
+  pill.classList.toggle('urgent', left <= 30); pill.hidden = false;
+}
+setInterval(tickCountdown, 1000);
 async function doSplit(k, choice) {
   if (busy) return; busy = true; render();
   try { await play('split_choice', { token: TOKEN, k, choice }); busy = false; toast(choice === 'double' ? 'Kept the doubled shares.' : 'Done. The cash is in your account.'); await sync(false); render(); }
@@ -1320,6 +1395,7 @@ document.addEventListener('click', e => {
   const t = e.target.closest('button,[data-react]'); if (!t || t.disabled) return;
   const spl = t.closest?.('[data-split]');
   if (spl) { doSplit(spl.dataset.split, spl.dataset.choice); return; }
+  if (t.dataset.host) { doHost(t.dataset.host, t.dataset.v); return; }
   if (t.id === 'rollBtn') doRoll();
   else if (t.dataset.taunt != null) { const o = tauntOpts[+t.dataset.taunt]; taunt = taunt === o ? null : o; render(); }
   else if (t.dataset.act === 'moreTaunts') { tauntOpts = tauntOptions(vars(), 4, seen); taunt = null; render(); }
