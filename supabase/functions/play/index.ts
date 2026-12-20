@@ -3,7 +3,7 @@
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
-import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/6507c166b45b5c9e016fda3b9ffb28f50714a76d/remote/engine.js';
+import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/a85a7b6a6c3d6659493c20f0ca9459861437adff/remote/engine.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = {
@@ -100,7 +100,8 @@ function fmtTime(ms: number, tz: string) {
   return t + ' ' + new Intl.DateTimeFormat('en-US', { timeZone: tz, weekday: 'long' }).format(d);
 }
 const ord = (n: number) => { const s = ['th', 'st', 'nd', 'rd'], v = n % 100; return n + (s[(v - 20) % 10] || s[v] || s[0]); };
-async function messageFor(kind: string, state: any, p: any) {
+async function messageFor(kind: string, state: any, p: any, gname = '') {
+  const tag = gname && gname !== 'Closing Bell' ? `Closing Bell (${gname.slice(0, 40)})` : 'Closing Bell';
   const base = await setting('game_url', 'https://civiclearninglab.github.io/closing-bell/remote/');
   const link = `${base}?p=${p.token}`, tz = state.setup.tz || 'America/Chicago';
   if (kind === 'invite') { const host = state.players.find((x: any, i: number) => i === (state.hostSeat ?? 0))?.name || 'Someone';
@@ -108,17 +109,17 @@ async function messageFor(kind: string, state: any, p: any) {
   if (kind === 'remind') { const host = state.players[state.hostSeat ?? 0]?.name || 'The host';
     return `Closing Bell: Reminder: ${host} invited you to a game. Reply YES to join or NO to pass, or open ${link} The game starts at ${fmtTime(state.inviteDeadline, tz)} without you if you don't answer. Reply STOP to opt out.`; }
   if (kind === 'added') { const host = state.players[state.hostSeat ?? 0]?.name || 'Someone';
-    return `Closing Bell: ${host} added you to a game that's just starting. Trading is open until ${fmtTime(state.deadline, tz)}. Pick your stocks: ${link} Reply STOP to opt out.`; }
-  if (kind === 'start') return `Closing Bell: Your game has started! Trading is open until ${fmtTime(state.deadline, tz)}. Pick your stocks: ${link} Reply STOP to opt out.`;
-  if (kind === 'turn') return `Closing Bell: It's your turn to roll, ${p.name}. Market day ${state.session} of ${state.setup.days}. Play here: ${link} Reply STOP to opt out.`;
-  if (kind === 'trade') return `Closing Bell: The market has closed and trading is open until ${fmtTime(state.deadline, tz)}. Make your trades: ${link} Reply STOP to opt out.`;
-  if (kind === 'warn') return `Closing Bell: Reminder, ${p.name}, your roll is waiting. ${state.setup.autoRoll ? 'The game will roll for you' : 'Your turn will be skipped'} at ${fmtTime(state.deadline, tz)} if you haven't rolled by then. ${link} Reply STOP to opt out.`;
+    return `${tag}: ${host} added you to a game that's just starting. Trading is open until ${fmtTime(state.deadline, tz)}. Pick your stocks: ${link} Reply STOP to opt out.`; }
+  if (kind === 'start') return `${tag}: Your game has started! Trading is open until ${fmtTime(state.deadline, tz)}. Pick your stocks: ${link} Reply STOP to opt out.`;
+  if (kind === 'turn') return `${tag}: It's your turn to roll, ${p.name}. Market day ${state.session} of ${state.setup.days}. Play here: ${link} Reply STOP to opt out.`;
+  if (kind === 'trade') return `${tag}: The market has closed and trading is open until ${fmtTime(state.deadline, tz)}. Make your trades: ${link} Reply STOP to opt out.`;
+  if (kind === 'warn') return `${tag}: Reminder, ${p.name}, your roll is waiting. ${state.setup.autoRoll ? 'The game will roll for you' : 'Your turn will be skipped'} at ${fmtTime(state.deadline, tz)} if you haven't rolled by then. ${link} Reply STOP to opt out.`;
   const r = state.final, w = r[0], mine = r.findIndex((x: any) => x.i === p.seat);
-  return `Closing Bell: Final bell! ${state.players[w.i].name} won the game with ${E.money(w.v)}. You finished ${ord(mine + 1)} with ${E.money(r[mine].v)}. See the results: ${link} Reply STOP to opt out.`;
+  return `${tag}: Final bell! ${state.players[w.i].name} won the game with ${E.money(w.v)}. You finished ${ord(mine + 1)} with ${E.money(r[mine].v)}. See the results: ${link} Reply STOP to opt out.`;
 }
 async function notify(g: any, state: any, p: any, kind: string) {
   if (!p || p.is_bot) return;
-  const body = await messageFor(kind, state, p);
+  const body = await messageFor(kind, state, p, g.name);
   const base = { game_id: g.id, player_id: p.id, kind, body };
   if (!p.phone) return void await sb.from('notifications').insert({ ...base, status: 'no_phone' });
   // they're on the game page right now: no text needed (saves money)
