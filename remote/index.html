@@ -410,7 +410,7 @@ function soundBtnHtml() { return `<button class="sndbtn" id="sndBtn" aria-presse
 document.addEventListener('click', async e => {
   const r = e.target.closest('[data-remind]'); if (!r) return;
   const host = new URLSearchParams(location.search).get('h'); r.disabled = true; r.textContent = 'Sending…';
-  try { const x = await play('remind', { host_token: host, seat: +r.dataset.remind }); toast(x.status === 'sent' ? 'Reminder sent.' : x.status === 'queued' ? 'Reminder queued until quiet hours end.' : x.status === 'skipped_live' ? "They're on the game page right now, so no text was needed." : 'Reminder could not be texted (' + (x.status || 'unknown') + ').'); showLinks(host); }
+  try { const x = await play('remind', { host_token: host, seat: +r.dataset.remind }); toast(x.status === 'sent' ? 'Reminder sent.' : x.status === 'queued' ? 'Reminder queued until quiet hours end.' : x.status === 'skipped_live' ? "They're on the game page right now, so no text was needed." : x.status === 'not_opted_in' ? "They haven't signed up for texts, so no text went out. Send them their link instead." : x.status === 'capped' ? 'They hit the text limit for this game.' : 'The reminder could not be texted.'); showLinks(host); }
   catch (err) { toast(err.message); r.disabled = false; r.textContent = 'Send reminder'; }
 });
 document.addEventListener('click', e => { if (e.target.id === 'renameBtn') { const f = $('renameForm'); f.hidden = !f.hidden; if (!f.hidden) $('renameIn').select(); } });
