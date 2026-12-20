@@ -35,7 +35,7 @@ header h1{font-size:clamp(36px,5vw,52px);color:var(--brass2);font-weight:900;let
 #status{color:var(--mute)}
 .hdr{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
 .homelink{display:inline-grid;place-items:center;border:1px solid var(--line);background:#3a2415;color:var(--ink);text-decoration:none}
-.homelink[hidden]{display:none}
+.homelink[hidden],#renameForm[hidden]{display:none}
 #gameTitle{display:block;font-size:.5em;color:var(--mute);font-weight:600;letter-spacing:.02em}
 #gameTitle:empty{display:none}
 .sndbtn{min-height:34px;padding:0 12px;font-size:14px;border-radius:17px;margin-left:10px}
@@ -407,6 +407,12 @@ const SFX = (() => {
   };
 })();
 function soundBtnHtml() { return `<button class="sndbtn" id="sndBtn" aria-pressed="${SFX.on}" title="Sound on or off">${SFX.on ? '🔊 Sound on' : '🔈 Sound off'}</button>`; }
+document.addEventListener('click', e => { if (e.target.id === 'renameBtn') { const f = $('renameForm'); f.hidden = !f.hidden; if (!f.hidden) $('renameIn').select(); } });
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'renameForm') return; e.preventDefault();
+  const host = new URLSearchParams(location.search).get('h'), v = $('renameIn').value.trim(); if (!host || !v) return;
+  try { const name = await rpc('host_rename_game', { p_host_token: host, p_name: v }); const mine = store.get('cb_games', []); mine.forEach(g => { if (g.host === host) g.name = name; }); store.set('cb_games', mine); showLinks(host); } catch (err) { toast(err.message); }
+});
 document.addEventListener('click', e => { const b = e.target.closest('#sndBtn'); if (!b) return; SFX.toggle(); b.outerHTML = soundBtnHtml(); });
 const SUPA = 'https://gktluxvvexeapcylsinv.supabase.co';
 const KEY = 'sb_publishable__EfhYFMG6zRneNZ75Bqqxg_4vpfL-5l';
@@ -651,7 +657,8 @@ async function showLinks(host) {
   if (!d) { $('links').innerHTML = '<h2>Game not found</h2><p class="lead">This host link doesn\'t match a game. <a href="./" style="color:var(--brass2)">Start a new one</a>.</p>'; return; }
   const link = t => `${BASE}?p=${t}`;
   const first = d.players.find(p => !p.is_bot);
-  $('links').innerHTML = `<h2>${esc(d.name)}</h2>
+  $('links').innerHTML = `<h2>${esc(d.name)} ${d.status === 'abandoned' ? '' : `<button id="renameBtn" style="font-size:14px;min-height:32px;padding:0 10px;vertical-align:middle">Rename</button>`}</h2>
+   <form id="renameForm" hidden style="display:flex;gap:8px;margin:6px 0 10px"><input id="renameIn" maxlength="40" value="${esc(d.name)}" aria-label="Game name" autocomplete="off" style="flex:1"><button class="big" style="width:auto;padding:0 16px">Save</button></form>
    <p class="lead">Game code <b>${esc(d.code)}</b> · ${({ active: 'in progress', finished: 'finished', abandoned: 'ended early', lobby: `waiting for replies until ${when(new Date(d.invite_deadline).getTime())}` })[d.status] || esc(d.status)}. Send each person <b>their own</b> link: whoever opens a link plays that seat. Bookmark this page to get back to these links.</p>
    ${d.sms_enabled ? '' : '<p class="note">Automatic turn texts aren\'t switched on yet (waiting for carrier approval). Until then, the game doesn\'t text anyone, so tap <b>Text link</b> to send each link from your phone.</p>'}
    <ul class="links">${d.players.map(p => p.is_bot ? `<li class="bot">${esc(p.name)} · computer player</li>` : `<li>
