@@ -3,7 +3,7 @@
 // Deployed with verify_jwt = false; it checks each player's secret link token itself.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 // The rules engine is imported from this repository, pinned to a commit. Bump the hash when engine.js changes.
-import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/405a28b0ed6d4daa10d9b2a9281f447c83321d14/remote/engine.js';
+import * as E from 'https://raw.githubusercontent.com/CivicLearningLab/closing-bell/ea4650f6c9e8ce7cf41a3fd036a7098bfbb10f1f/remote/engine.js';
 
 const sb = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
 const CORS = {
@@ -129,8 +129,24 @@ async function notify(g: any, state: any, p: any, kind: string) {
   if (kind !== 'end' && E.inQuiet(now, state.setup)) {
     return void await sb.from('notifications').insert({ ...base, status: 'queued', send_after: new Date(E.quietEndAfter(now, state.setup)).toISOString() });
   }
+  // turn and trading texts wait 2 minutes: if the person rolls, finishes trading, or opens the game first, no text is sent
+  if (kind === 'turn' || kind === 'trade') return void await sb.from('notifications').insert({ ...base, status: 'queued', send_after: new Date(now + 120e3).toISOString() });
   const { data: row } = await sb.from('notifications').insert({ ...base, status: 'queued', send_after: new Date().toISOString() }).select().single();
   await sendRow(row, p.phone);
+}
+// Right before a delayed text goes out: is it still needed?
+async function stillNeeded(row: any) {
+  if (row.kind === 'invite' || row.kind === 'remind' || row.kind === 'end') return null;
+  const { data: p } = await sb.from('players').select('seat, live_at').eq('id', row.player_id).maybeSingle();
+  if (!p) return 'skipped_done';
+  if (p.live_at && Date.now() - new Date(p.live_at).getTime() < 90e3) return 'skipped_live';
+  if (row.kind !== 'turn' && row.kind !== 'trade' && row.kind !== 'warn') return null;
+  const { data: g } = await sb.from('games').select('status, state').eq('id', row.game_id).maybeSingle();
+  const s = g?.state;
+  if (!g || g.status !== 'active' || !s) return 'skipped_done';
+  if ((row.kind === 'turn' || row.kind === 'warn') && !(s.phase === 'roll' && s.turn === p.seat)) return 'skipped_done';
+  if (row.kind === 'trade' && !(s.phase === 'trade' && !s.players?.[p.seat]?.done)) return 'skipped_done';
+  return null;
 }
 async function sendRow(row: any, phone: string) {
   const enabled = await setting('sms_enabled', false);
@@ -375,7 +391,11 @@ async function tick() {
   }
   // queued texts whose quiet hours have ended
   const { data: q } = await sb.from('notifications').select('*, players(phone)').eq('status', 'queued').lte('send_after', new Date().toISOString()).limit(50);
-  for (const row of q || []) await sendRow(row, row.players?.phone);
+  for (const row of q || []) {
+    const skip = await stillNeeded(row).catch(() => null);
+    if (skip) await sb.from('notifications').update({ status: skip }).eq('id', row.id);
+    else await sendRow(row, row.players?.phone);
+  }
   return { games: games?.length || 0, moved, texts: q?.length || 0 };
 }
 
