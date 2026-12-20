@@ -207,7 +207,7 @@ function closeMarket(s, events, now, rng) {
   events.push({ kind: 'day_open', payload: { session: s.session, text: pick(ANNOUNCE.day_open, { day: s.session }, rng) } });
   startTurn(s, events, now);
 }
-export const AUTO_PACE = 8000;   // milliseconds between "roll for me" rolls
+export const AUTO_PACE = 12000;   // milliseconds between "roll for me" rolls
 function startTurn(s, events, now) {
   const p = s.players[s.turn];
   s.warned = false;
