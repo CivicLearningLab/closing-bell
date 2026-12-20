@@ -83,7 +83,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .cdpill{position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:60;background:#4a1c17;border:2px solid #e0663f;color:#ffe2d6;border-radius:999px;padding:8px 18px;font-weight:700;font-size:18px;box-shadow:0 6px 18px rgba(0,0,0,.5);white-space:nowrap}
 .cdpill.urgent{animation:cdp 1s infinite}@keyframes cdp{50%{background:#7a2318}}
 /* phones: dice sit right above the board, trading above the board, Table Talk at the very bottom */
-@media(max-width:900px){.table{display:flex;flex-direction:column;align-items:stretch}.side{display:contents}
+@media(max-width:900px){.table{display:flex;flex-direction:column;align-items:stretch}.table .side{display:contents}
  .seats{order:1}.race{order:2}#newsArea{order:3}#lobbyArea{order:4}#tradeArea{order:5}#endArea{order:6}#rollArea{order:7}.boardbox{order:8}.log{order:9}.fampanel{order:10}#hostCtl{order:11}#chat{order:12}}
 .fampanel{grid-area:fam}.fampanel:empty{display:none}
 /* seats */
