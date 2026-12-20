@@ -335,7 +335,7 @@ details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:
 </style>
 </head>
 <body>
-<header><div class="wrap"><h1>Closing Bell <small id="gameTitle"></small></h1><div class="hdr"><div id="status">Remote play</div><a class="sndbtn homelink" id="homeLink" href="./" hidden>🏠 New game</a><span id="sndWrap"></span></div></div></header>
+<header><div class="wrap"><h1>Closing Bell <small id="gameTitle"></small></h1><div class="hdr"><div id="status">Remote play</div><a class="sndbtn homelink" id="homeLink" href="./" hidden>🏠 Main screen</a><span id="sndWrap"></span></div></div></header>
 <div class="tape" aria-hidden="true"><div id="tape"></div></div>
 <div class="replaybar" id="replaybar" hidden><div class="wrap"><span id="replayText"><b>Catching you up</b></span><button id="skipBtn">Skip replay</button></div></div>
 
@@ -552,7 +552,7 @@ async function renderMine() {
   store.set('cb_games', rows.map(r => r.g));
   const tag = d => !d ? '' : d.status === 'finished' ? ' · <b>finished</b>' : d.status === 'lobby' ? ' · waiting for replies' : ' · in progress';
   $('mine').innerHTML = rows.length ? `<p class="note"><b>Your games on this device:</b></p><ul class="mine">${rows.slice(-8).reverse().map(({ g, d }) =>
-    `<li><a href="?h=${esc(g.host)}">${esc(g.name)}</a> <small>· started ${new Date(g.at).toLocaleDateString()}${tag(d)}</small><button data-forget="${esc(g.host)}" aria-label="Remove ${esc(g.name)} from this list">Remove</button></li>`).join('')}</ul>` : '';
+    `<li><a href="${g.me ? `?p=${esc(g.me)}` : `?h=${esc(g.host)}`}">${esc(g.name)}</a> <small>· started ${new Date(g.at).toLocaleDateString()}${tag(d)} · <a href="?h=${esc(g.host)}" style="color:var(--brass2)">host page</a></small><button data-forget="${esc(g.host)}" aria-label="Remove ${esc(g.name)} from this list">Remove</button></li>`).join('')}</ul>` : '';
 }
 function renderSetup() {
   $('np').innerHTML = [2,3,4,5,6].map(n => `<button data-n="${n}" class="${n === setup.np ? 'on' : ''}" aria-pressed="${n === setup.np}">${n}</button>`).join('');
@@ -994,6 +994,7 @@ async function poll() {
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && TOKEN) { quietSince = Date.now(); poll(); } });
 
 /* ---------- render the live game ---------- */
+const hostLinkTok = () => ME?.is_host ? store.get('cb_games', []).find(g => g.me === TOKEN)?.host || null : null;
 function myRsvp() { return PLAYERS.find(p => p.id === ME.id)?.rsvp || 'yes'; }
 // Before the game starts (invites out), or for someone who passed / didn't answer in time.
 function renderLobby() {
@@ -1012,7 +1013,9 @@ function renderLobby() {
   box.innerHTML = r === 'pending'
     ? `<h2>${esc(host)} invited you</h2><p class="lead">Join ${esc(G.name || 'this Closing Bell game')}? It starts when everyone answers, or at ${when(dl)}.</p>${list}
        <div class="acts" style="grid-template-columns:1fr 1fr"><button data-rsvp="no">No thanks</button><button class="big" data-rsvp="yes">I'm in</button></div>`
-    : `<h2>Waiting for everyone</h2><p class="lead">${ME.is_host ? "You're the host." : "You're in!"} The game starts when everyone answers, or at ${when(dl)} with whoever has joined.${ME.is_host ? ' You can also start it now from your host page.' : ''}</p>${list}`;
+    : `<h2>Waiting for everyone</h2><p class="lead">${ME.is_host ? "You're the host." : "You're in!"} The game starts when everyone answers, or at ${when(dl)} with whoever has joined.${ME.is_host ? ' You can also start it now from your host page.' : ''}</p>${list}
+       <p class="note" style="margin-top:12px">You can leave this page. The game keeps waiting, and you can come back from your link${ME.is_host ? ' or from "Your games" on the main screen' : ''}.</p>
+       <div class="acts" style="grid-template-columns:1fr${hostLinkTok() ? ' 1fr' : ''}"><a class="btnlink" href="./">🏠 Main screen</a>${hostLinkTok() ? `<a class="btnlink" href="?h=${esc(hostLinkTok())}">Host page</a>` : ''}</div>`;
   return true;
 }
 async function doRsvp(answer, btn) {
