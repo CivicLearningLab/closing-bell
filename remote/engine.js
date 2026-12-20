@@ -283,7 +283,7 @@ function doRoll(s, events, now, rng, auto, taunt) {
   s.lastRoll = { seat: i, faces, text: `${p.name}: ${msg}`, type: ev.type };
   events.push({ kind: 'roll', player_seat: i, taunt: taunt ? String(taunt).slice(0, 140) : null, payload: ev });
   // announcements
-  if (auto) events.push({ kind: 'announce', payload: { text: pick(auto === 'chose' ? ANNOUNCE.chose : ANNOUNCE.auto, { name: p.name }, rng) } });
+  if (auto && auto !== 'chose') events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.auto, { name: p.name }, rng) } });   // no pop-up for players who chose "roll for me"
   if (ev.type === 'split') events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.split, { stock: c.n }, rng) } });
   if (ev.type === 'crash') events.push({ kind: 'announce', payload: { text: pick(ANNOUNCE.crash, { stock: c.n }, rng) } });
   const bigDiv = ev.holders.find(h => h.v >= 50000);
