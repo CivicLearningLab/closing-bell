@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Closing Bell · Class tables</title>
+<meta name="robots" content="noindex">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;800;900&family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#160c07;--panel:#2a1a10;--deep:#120904;--line:rgba(217,173,82,.35);--brass:#d9ad52;--brass2:#f6dc95;--ink:#f7efe2;--mute:#d4c3ae;--up:#8fe09e;--dn:#ff8f7f;--ivory:#fbf5e8}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;min-height:100vh;background-image:radial-gradient(ellipse at 50% -20%,#4a2a14 0,transparent 65%)}
+h1,h2,h3{font-family:"Big Shoulders Display",Impact,sans-serif;font-weight:800;line-height:1.05;margin:0}
+button,input{font:inherit}
+button{cursor:pointer;border-radius:10px;border:1px solid var(--line);background:#3a2415;color:var(--ink);min-height:44px;padding:0 14px}
+button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:3px solid var(--brass2);outline-offset:2px}
+.big{background:linear-gradient(#ecc66d,#c39136);color:#24130a;font-weight:700;border-color:#f6dc95;font-size:18px;min-height:54px;width:100%;box-shadow:0 4px 0 #8a6421}
+.big:active:not(:disabled){transform:translateY(3px);box-shadow:0 1px 0 #8a6421}
+input{background:var(--deep);color:var(--ink);border:1px solid var(--line);border-radius:10px;min-height:48px;padding:0 14px;font-size:18px;width:100%}
+label{display:block;font-size:14px;color:var(--mute);margin:0 0 5px;font-weight:600}
+.wrap{max-width:860px;margin:0 auto;padding:0 max(14px,3vw)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;box-shadow:0 12px 30px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,230,170,.07)}
+[hidden]{display:none!important}
+header{padding:20px 0 8px;display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:6px 16px}
+header h1{font-size:clamp(38px,6vw,56px);color:var(--brass2);font-weight:900}
+header h1 small{display:block;font-size:.42em;color:var(--mute);font-weight:700;letter-spacing:.06em;text-transform:uppercase}
+.full{color:var(--brass2);font-size:14px}
+.lead{color:var(--mute);margin:8px 0 18px;max-width:60ch}
+.row{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:12px;margin-bottom:16px}
+@media(max-width:560px){.row{grid-template-columns:1fr}}
+.hint{font-size:13px;color:var(--mute);margin-top:5px}
+.err{color:var(--dn);font-weight:600;min-height:1.5em;margin:10px 0 0}
+.back{border:1px solid var(--brass);border-radius:12px;padding:12px 14px;margin-bottom:16px;background:rgba(217,173,82,.08);display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.back button{background:var(--ivory);color:#24130a;font-weight:700}
+main{padding:10px 0 40px;display:grid;gap:18px}
+.learn h2{font-size:30px;color:var(--brass2)}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:10px;margin-top:12px}
+.card{background:var(--deep);border-radius:12px;padding:12px 14px;font-size:15px;color:var(--mute)}
+.card b{display:block;color:var(--ink);font-size:16px;margin-bottom:2px}
+.card b span{color:var(--brass2)}
+.tape{background:var(--deep);border-block:1px solid var(--line);overflow:hidden;white-space:nowrap;font-family:"Big Shoulders Display",sans-serif;font-weight:600;font-size:19px}
+.tape div{display:inline-block;padding:6px 0;animation:tape 30s linear infinite}
+.tape span{margin-right:34px}.tape .u{color:var(--up)}.tape .d{color:var(--dn)}
+@keyframes tape{to{transform:translateX(-50%)}}
+.fine{font-size:13px;color:var(--mute);text-align:center}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header><h1><small>American Government · just for fun</small>Closing Bell</h1><a class="full" id="fullLink" href="./" target="_blank" rel="noopener" hidden>Open full screen ↗</a></header>
+</div>
+<div class="tape" aria-hidden="true"><div id="tape"></div></div>
+<main class="wrap">
+<section class="panel">
+  <h2 style="font-size:clamp(28px,4vw,38px);color:var(--brass2)">Bored? Trade with your class.</h2>
+  <p class="lead">Type your first name and you'll be seated at a table with up to 9 classmates. Everyone starts with $5,000 and six commodities at $1.00. Roll the dice, watch the prices move, and buy and sell when the market closes. Highest net worth at the final bell wins.</p>
+  <div class="back" id="back" hidden><span id="backText"></span><button id="backBtn">Back to my game</button></div>
+  <form id="joinForm" autocomplete="off">
+    <div class="row">
+      <div><label for="name">Your first name</label><input id="name" maxlength="16" placeholder="First name only" required></div>
+      <div><label for="room">Table code</label><input id="room" maxlength="12" style="text-transform:uppercase"><p class="hint">Want to sit with certain friends? Everyone types the same made-up code.</p></div>
+    </div>
+    <button class="big" id="joinBtn">Find me a seat</button>
+    <p class="err" id="err" role="alert"></p>
+  </form>
+  <p class="fine">No sign-in, no phone number, no cost. Only your first name is shown to your table. Typed chat is off.</p>
+</section>
+<section class="panel learn">
+  <h2>What you're practicing</h2>
+  <p class="lead" style="margin-bottom:0">Every move in the game is a real market idea.</p>
+  <div class="cards">
+    <div class="card"><b><span>Share</span> of stock</b>A small slice of ownership. Here you buy shares of gold, silver, oil, grain, bonds and industrials.</div>
+    <div class="card"><b><span>Par</span> value</b>The starting price, $1.00. Every peg on the board begins there.</div>
+    <div class="card"><b><span>Dividend</span></b>Cash paid to owners. It only pays when the price is at or above par, so healthy holdings reward you.</div>
+    <div class="card"><b><span>Stock split</span></b>At $2.00 your shares double and the price drops back to $1.00. Same value, more shares.</div>
+    <div class="card"><b><span>Crash</span></b>If a price hits $0, every share of it is wiped out. That's the risk of putting it all in one place.</div>
+    <div class="card"><b><span>Diversify</span></b>Spreading your money across several holdings so one crash can't sink you.</div>
+    <div class="card"><b><span>Bull</span> and <span>bear</span></b>A bull market is rising prices. A bear market is falling prices.</div>
+    <div class="card"><b><span>Net worth</span></b>Your cash plus every share at today's price. It's the score that decides the winner.</div>
+  </div>
+</section>
+</main>
+<script>
+const SUPA = 'https://gktluxvvexeapcylsinv.supabase.co';
+const KEY = 'sb_publishable__EfhYFMG6zRneNZ75Bqqxg_4vpfL-5l';
+const DEFAULT_ROOM = 'AMGOV';
+const $ = id => document.getElementById(id);
+const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} } };
+const cleanRoom = r => String(r || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+const q = new URLSearchParams(location.search);
+const room0 = cleanRoom(q.get('room')) || store.get('cbc_room', '') || DEFAULT_ROOM;
+$('room').value = room0;
+$('name').value = q.get('name') || store.get('cbc_name', '');
+if (window.top !== window) { $('fullLink').hidden = false; $('fullLink').href = location.href; }
+
+{ const t = [['Gold', 5], ['Silver', -10], ['Oil', 20], ['Grain', -5], ['Bonds', 10], ['Industrials', 5]].map(([n, d]) => `<span>${n} $${(1 + d / 100).toFixed(2)} <b class="${d > 0 ? 'u' : 'd'}">${d > 0 ? '▲' + d : '▼' + -d}</b></span>`).join('');
+  $('tape').innerHTML = t + t + t + t; }
+
+const goPlay = token => { location.href = `../remote/?p=${encodeURIComponent(token)}`; };
+
+// A seat you already have, at a table that hasn't finished, shows a "back to my game" button.
+(async () => {
+  const seat = store.get('cbc_seat', null); if (!seat?.token) return;
+  try {
+    const r = await fetch(`${SUPA}/rest/v1/rpc/game_version`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: seat.token }) });
+    if (!r.ok) return;
+    const g = await fetch(`${SUPA}/rest/v1/rpc/get_game`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ p_token: seat.token, p_since_seq: 1e9 }) }).then(x => x.json());
+    const st = g?.game?.status;
+    if (st !== 'lobby' && st !== 'active') return;
+    $('backText').innerHTML = `You're still seated as <b></b> at table <b></b>${st === 'lobby' ? ', waiting for the market to open' : ', and the game is still going'}.`;
+    const bs = $('backText').querySelectorAll('b'); bs[0].textContent = seat.name; bs[1].textContent = seat.room;
+    $('back').hidden = false; $('backBtn').onclick = () => goPlay(seat.token);
+  } catch {}
+})();
+
+$('joinForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const name = $('name').value.trim(), room = cleanRoom($('room').value) || DEFAULT_ROOM;
+  $('err').textContent = '';
+  if (!name) { $('err').textContent = 'Type your first name.'; $('name').focus(); return; }
+  if (room.length < 2) { $('err').textContent = 'Table codes need at least 2 letters or numbers.'; $('room').focus(); return; }
+  const btn = $('joinBtn'); btn.disabled = true; btn.textContent = 'Finding you a seat…';
+  try {
+    const r = await fetch(`${SUPA}/functions/v1/class-table`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'join', room, name }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j?.token) throw new Error(j?.error || 'Network problem. Try again.');
+    store.set('cbc_name', name); store.set('cbc_room', room);
+    store.set('cbc_seat', { token: j.token, name: j.name, room });
+    goPlay(j.token);
+  } catch (err) { $('err').textContent = err.message; btn.disabled = false; btn.textContent = 'Find me a seat'; }
+});
+</script>
+</body>
+</html>
