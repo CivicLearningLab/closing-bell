@@ -244,7 +244,7 @@ label.chk input{width:22px;height:22px;min-height:22px;flex:none;accent-color:va
 .lead{color:var(--mute);margin:8px 0 18px;max-width:62ch}
 .linkbtn{min-height:0;padding:0;border:0;background:none;color:var(--brass2);text-decoration:underline;font:inherit;cursor:pointer}
 details.names{margin:0 0 10px;background:var(--deep);border-radius:10px;padding:8px 12px}details.names summary{cursor:pointer;font-weight:600}
-.cohost{margin:6px 0}#cohostForm{grid-template-columns:1fr auto}#cohostNew input{width:100%;margin:4px 0}
+.cohost{margin:6px 0}#cohostForm{grid-template-columns:1fr auto}#cohostTextForm{grid-template-columns:1fr}#cohostNew input{width:100%;margin:4px 0}
 .nameit{display:grid;grid-template-columns:4em 1fr auto;gap:6px;align-items:center;margin-top:6px}
 .rsvp{list-style:none;padding:0;margin:10px 0 14px;display:grid;gap:6px}
 .rsvp li{background:var(--deep);border-radius:10px;padding:8px 12px;display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
@@ -549,14 +549,18 @@ const setup = { np: 3, seats: [
   cash: 5000, rounds: 2, days: 6, turnHours: 0.05, tradeHours: 0.1666667, quiet: true, turnTexts: true, mood: 'balanced', shorts: false, family: null, invite: true };
 
 /* ---------- the host's opted-in people list (unlocked by a private link on the host's own devices) ---------- */
-(() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { store.set('cb_hostkey', m[1]); history.replaceState(null, '', location.pathname + location.search); } })();
+(() => { const m = location.hash.match(/key=([\w-]+)/); if (m) { const old = store.get('cb_hostkey', null); if (old && old !== m[1]) store.set('cb_hostkey_old', old); store.set('cb_hostkey', m[1]); history.replaceState(null, '', location.pathname + location.search); } })();
 let PEOPLE = null;   // [{pid, name, last4}] once unlocked
 let HOSTROLE = null, COHOSTS = null;   // 'owner' (turn texts, can make co-hosts) or 'cohost' (start texts only)
 const personLabel = x => x.name ? `${x.name} (···${x.last4})` : `No name yet (···${x.last4})`;
 async function loadPeople() {
+  // the owner opened a co-host's link on their own device (to try it, say): keep the owner's key
+  const old = store.get('cb_hostkey_old', null);
+  if (old) try { const role = await rpc('host_role', { p_key: old }); if (role === 'owner' && await rpc('host_role', { p_key: store.get('cb_hostkey', '') }) !== 'owner') store.set('cb_hostkey', old); store.set('cb_hostkey_old', null); } catch {}
   const key = store.get('cb_hostkey', null); if (!key) return null;
   try { PEOPLE = await rpc('people_list', { p_key: key }); } catch (e) { if (/Not allowed/.test(e.message)) store.set('cb_hostkey', null); PEOPLE = null; }
   try { HOSTROLE = PEOPLE ? await rpc('host_role', { p_key: key }) : null; } catch { HOSTROLE = null; }
+  if ($('cohostBox')) $('cohostBox').dataset.done = '';   // redraw the co-hosts with the fresh people list
   return PEOPLE;
 }
 function showHome() {
@@ -619,7 +623,7 @@ function renderSetupPeople() {
   const pn = document.querySelector('#home .note.phones'); if (pn) pn.hidden = true;
 }
 $('home').addEventListener('submit', async e => {
-  const f = e.target.closest('.nameit'); if (!f) return; e.preventDefault();
+  const f = e.target.closest('.nameit[data-pid]'); if (!f) return; e.preventDefault();
   const v = f.querySelector('input').value.trim(); if (!v) return;
   try { await rpc('people_rename', { p_key: store.get('cb_hostkey', ''), p_pid: f.dataset.pid, p_name: v }); await loadPeople(); renderSetup(); } catch (err) { toast(err.message); }
 });
@@ -642,12 +646,45 @@ async function renderCohosts() {
   if (HOSTROLE === 'cohost') { box.innerHTML = '<p class="note" style="margin:8px 0">You can host with the signed-up list. Your games send the invite and "game started" texts only, so players check the game page for their turns.</p>'; return; }
   if (HOSTROLE !== 'owner') { box.innerHTML = ''; return; }
   if (!COHOSTS) { try { COHOSTS = await rpc('cohost_list', { p_key: store.get('cb_hostkey', '') }); } catch { COHOSTS = []; } }
+  const linked = new Set(COHOSTS.map(c => c.pid || cohostPerson(c)?.pid).filter(Boolean));
+  const canText = (PEOPLE || []).filter(x => x.name && !linked.has(x.pid));
   box.innerHTML = `<details class="names"><summary>Co-hosts: let others host games (${COHOSTS.filter(c => c.active).length})</summary>
     <p class="note">Give someone their own private link so they can start games and pick people from this list without you. Their games send only the invite and "game started" texts, never turn texts. Send the link only to that person.</p>
-    ${COHOSTS.map(c => `<div class="cohost"><b>${esc(c.name)}</b> ${c.active ? '' : '<small>(turned off)</small>'} <button class="linkbtn" data-cohost="${c.id}" data-on="${c.active ? 0 : 1}">${c.active ? 'Turn off' : 'Turn back on'}</button></div>`).join('')}
+    ${COHOSTS.map(c => `<div class="cohost"><b>${esc(c.name)}</b> ${c.active ? '' : '<small>(turned off)</small>'}${cohostTextNote(c)} ${cohostTextBtn(c)}<button class="linkbtn" data-cohost="${c.id}" data-on="${c.active ? 0 : 1}">${c.active ? 'Turn off' : 'Turn back on'}</button></div>`).join('')}
+    ${canText.length ? `<form id="cohostTextForm" class="nameit"><select id="cohostPid" aria-label="Person to text a hosting link to"><option value="">Choose a person…</option>${canText.map(x => `<option value="${x.pid}">${esc(personLabel(x))}</option>`).join('')}</select><button>Text them a link</button></form>` : ''}
+    <p class="note">Only people who have signed up for texts are listed. For anyone else, have them text <b>JOIN</b> to <b>(931) 465-3875</b> first, or make a link here and send it yourself:</p>
     <form id="cohostForm" class="nameit"><input id="cohostName" maxlength="30" placeholder="Their name" aria-label="Co-host name"><button>Make a link</button></form>
     <div id="cohostNew"></div></details>`;
 }
+// The signed-up person behind a co-host: tied by number once texted, or the only signed-up person with the same name.
+function cohostPerson(c) {
+  if (c.pid) return (PEOPLE || []).find(x => x.pid === c.pid) || null;
+  const taken = new Set(COHOSTS.map(x => x.pid).filter(Boolean)), low = s => String(s || '').trim().toLowerCase();
+  const same = (PEOPLE || []).filter(x => x.name && !taken.has(x.pid) && low(x.name) === low(c.name));
+  return same.length === 1 && COHOSTS.filter(x => !x.pid && low(x.name) === low(c.name)).length === 1 ? same[0] : null;
+}
+const cohostTextBtn = c => { const x = c.active && c.text_status !== 'queued' && cohostPerson(c); return x ? `<button class="linkbtn" data-textco="${x.pid}" data-id="${c.id}">Text link to ···${esc(x.last4)}</button> ` : ''; };
+const cohostTextNote = c => { const at = c.text_at ? new Date(c.text_at) : null, n = { sent: at && `link texted ${at.toLocaleDateString()}`, queued: at && `link will be texted ${at.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' })}`, failed: 'last text failed', not_opted_in: 'not signed up for texts' }[c.text_status]; return n ? ` <small>(${esc(n)})</small>` : ''; };
+async function textCohost(pid, cohost_id, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const r = await fetch(`${SUPA}/functions/v1/cohost-text`, { method: 'POST', headers: { apikey: KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'send', key: store.get('cb_hostkey', ''), pid, cohost_id }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(j?.error || 'Network problem');
+    toast(j.status === 'sent' ? `Hosting link texted to ${j.name}.`
+      : j.status === 'queued' ? `It's quiet hours, so ${j.name} will get the link ${new Date(j.send_after).toLocaleString([], { weekday: 'long', hour: 'numeric', minute: '2-digit' })}.`
+      : j.status === 'not_opted_in' ? `${j.name} isn't signed up for texts. Have them text JOIN to (931) 465-3875.`
+      : j.status === 'disabled' ? 'Texting is switched off right now, so nothing was sent.'
+      : `The text to ${j.name} didn't go through. Please try again.`);
+  } catch (err) { toast(err.message); }
+  if (btn) btn.disabled = false;
+  COHOSTS = null; await renderCohosts(); const d = $('cohostBox')?.querySelector('details'); if (d) d.open = true;
+}
+document.addEventListener('submit', e => {
+  if (e.target.id !== 'cohostTextForm') return; e.preventDefault();
+  const pid = $('cohostPid').value; if (!pid) return toast('Choose a person first.');
+  textCohost(pid, null, e.target.querySelector('button'));
+});
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'cohostForm') return; e.preventDefault();
   const name = $('cohostName').value.trim(); if (!name) return;
@@ -661,6 +698,8 @@ document.addEventListener('submit', async e => {
 document.addEventListener('click', async e => {
   const c = e.target.closest('[data-cohost]');
   if (c) { e.preventDefault(); try { await rpc('cohost_set', { p_key: store.get('cb_hostkey', ''), p_id: c.dataset.cohost, p_active: c.dataset.on === '1' }); COHOSTS = null; await renderCohosts(); $('cohostBox').querySelector('details').open = true; } catch (err) { toast(err.message); } }
+  const tx = e.target.closest('[data-textco]');
+  if (tx) { e.preventDefault(); textCohost(tx.dataset.textco, tx.dataset.id, tx); }
   const cp = e.target.closest('[data-copyco]');
   if (cp) { e.preventDefault(); navigator.clipboard?.writeText(cp.dataset.copyco).then(() => toast('Copied.'), () => toast('Select the link and copy it.')); }
 });
